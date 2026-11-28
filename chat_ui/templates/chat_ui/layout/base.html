@@ -1,14 +1,19 @@
 <!-- ==========================================================================
      File Path: chat_ui/templates/chat_ui/layout/base.html
-     Module: Khung Layout Chinh Cho Giao Dien Workbench
+     Module: Khung Layout Chinh Cho Giao Dien Workbench (Chat-First)
      Linked Files: chat_ui/urls.py,
+                   chat_ui/views/views_index.py,
+                   chat_ui/views/views_vibe.py,
                    static/chat_ui/css/workbench.css,
+                   static/chat_ui/css/env_switcher.css,
                    static/chat_ui/js/telemetry.js,
                    static/chat_ui/js/workbench.js,
+                   static/chat_ui/js/env_switcher.js,
                    templates/chat_ui/partials/sidebar.html,
                    templates/chat_ui/partials/telemetry_panel.html
-     Purpose: Dinh nghia topbar phong cach Django Admin, luoi 3 cot va noi
-              dung dan API chat (/api/chat/).
+     Purpose: Dinh nghia topbar phong cach Django Admin, chi bao trang thai moi
+              truong AI_sys / AI_sys_sandbox (dieu khien qua chat), luoi 3 cot
+              va noi dung dan API chat.
      ========================================================================== -->
 <!DOCTYPE html>
 <html lang="vi">
@@ -19,19 +24,32 @@
     <title>{% block title %}vnx_core — Workbench{% endblock %}</title>
     {% load static %}
     <link rel="stylesheet" href="{% static 'chat_ui/css/workbench.css' %}" />
+    <link rel="stylesheet" href="{% static 'chat_ui/css/env_switcher.css' %}" />
 </head>
 
-<body class="dj-admin-workbench" data-chat-api-url="{% block chat_api_url %}{% url 'chat_ui:api_chat' %}{% endblock %}"
-    data-telemetry-url="{% block telemetry_url %}{% endblock %}">
+<body class="dj-admin-workbench {% if env_info.active_env == 'sandbox' %}is-sandbox-env{% endif %}"
+    data-chat-api-url="{% block chat_api_url %}{% url 'chat_ui:api_chat' %}{% endblock %}"
+    data-telemetry-url="{% block telemetry_url %}{% endblock %}" data-env-status-url="{% url 'chat_ui:env_status' %}"
+    data-env-switch-url="{% url 'chat_ui:env_switch' %}">
     {% csrf_token %}
 
     <header class="dj-topbar">
         <div class="topbar-group">
-            <button type="button" id="btnToggleSidebar" class="dj-btn dj-btn-top">☰ Thu gọn</button>
             <span class="brand-mark">vnx_core</span>
-            <span class="chip-info">Profile: <strong id="topProfileName">{{
-                    active_profile|default:"quality_first_free_first" }}</strong></span>
+            <span class="chip-info">Profile: <strong id="topProfileName">
+                    {{ active_profile|default:"quality_first_free_first" }}</strong></span>
             <span id="globalRunStatus" class="run-pill">Sẵn sàng</span>
+        </div>
+
+        <div id="env-switcher-bar"
+            class="topbar-group env-status-banner {% if env_info.active_env == 'sandbox' %}is-sandbox{% endif %}"
+            aria-live="polite">
+            <span id="env-current-badge" class="env-badge-label env-badge">
+                {% if env_info.active_env == 'sandbox' %}SANDBOX: AI_sys_sandbox{% else %}MAIN: AI_sys{% endif %}
+            </span>
+            <span id="env-current-path" class="env-path-label env-path-text">
+                {{ env_info.active_root|default:"D:\\ThanhVu\\ChatBox\\AI_sys" }}
+            </span>
         </div>
 
         <div class="topbar-group">
@@ -49,8 +67,17 @@
         {% include "chat_ui/partials/telemetry_panel.html" %}
     </div>
 
+    <script>
+        window.INITIAL_ENV_CONTEXT = {
+            active_env: "{{ env_info.active_env|default:'main'|escapejs }}",
+            active_root: "{{ env_info.active_root|default:'D:\\ThanhVu\\ChatBox\\AI_sys'|escapejs }}",
+            main_root: "{{ env_info.main_root|default:'D:\\ThanhVu\\ChatBox\\AI_sys'|escapejs }}",
+            sandbox_root: "{{ env_info.sandbox_root|default:'D:\\ThanhVu\\ChatBox\\AI_sys_sandbox'|escapejs }}"
+        };
+    </script>
     <script src="{% static 'chat_ui/js/telemetry.js' %}"></script>
     <script src="{% static 'chat_ui/js/workbench.js' %}"></script>
+    <script src="{% static 'chat_ui/js/env_switcher.js' %}"></script>
 </body>
 
 </html>

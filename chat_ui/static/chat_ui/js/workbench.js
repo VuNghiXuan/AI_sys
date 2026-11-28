@@ -1,12 +1,14 @@
 /* ============================================================================
- * File Path: chat_ui/static/chat_ui/js/workbench.js
- * Module: Dieu Phoi Giao Dien Chat, Tab Co Dinh, Sidebar Va Hieu Ung Go Chu
- * Linked Files: templates/chat_ui/layout/base.html,
- *               templates/chat_ui/layout/index.html,
- *               static/chat_ui/js/telemetry.js
- * Purpose: Xu ly thu gon sidebar, chuyen tab co dinh, gui prompt toi api_chat,
- *          hien trang thai chay song dong va stream chu muot ma.
- * ============================================================================ */
+   File Path: chat_ui/static/chat_ui/js/workbench.js
+   Module: Dieu Phoi Giao Dien Chat, Tab Co Dinh, Ngan Xep Sidebar Va Go Chu
+   Linked Files: chat_ui/templates/chat_ui/layout/base.html,
+                 chat_ui/templates/chat_ui/layout/index.html,
+                 chat_ui/templates/chat_ui/partials/sidebar.html,
+                 chat_ui/static/chat_ui/js/telemetry.js
+   Purpose: Xu ly thu gon/mo rong sidebar bang nut nam cua, ngan xep action
+            tren sidebar, chuyen tab co dinh, gui prompt toi api_chat, hien
+            trang thai chay song dong va stream chu muot ma.
+   ============================================================================ */
 
 (() => {
     let isBusy = false;
@@ -30,18 +32,71 @@
 
         btn.addEventListener("click", () => {
             const collapsed = grid.classList.toggle("sidebar-collapsed");
-            btn.textContent = collapsed ? "☰ Mở rộng" : "☰ Thu gọn";
+            btn.setAttribute("aria-expanded", String(!collapsed));
+            btn.dataset.state = collapsed ? "collapsed" : "expanded";
+        });
+    }
+
+    function activateWorkbenchTab(tabId) {
+        if (!tabId) return;
+        const buttons = document.querySelectorAll("[data-wb-tab]");
+        const panels = document.querySelectorAll("[data-wb-panel], .wb-tab-view");
+
+        buttons.forEach((b) => {
+            const isMatch = b.getAttribute("data-wb-tab") === tabId;
+            b.classList.toggle("active", isMatch);
+            b.setAttribute("aria-selected", String(isMatch));
+        });
+
+        panels.forEach((p) => {
+            p.classList.toggle("active", p.id === tabId);
+        });
+    }
+
+    /* NGAN XEP ACTION TREN SIDEBAR: DONG BO TAB / DIEU HUONG / GOI Y LENH CHAT */
+    function bindSidebarActionStack() {
+        const links = document.querySelectorAll(".dj-nav-link, [data-sidebar-action]");
+        if (!links.length) return;
+
+        const actionTabMap = {
+            workbench: "wb-tab-chat",
+            policy: "wb-tab-plan",
+            ast: "wb-tab-repo",
+            logs: "wb-tab-plan",
+        };
+
+        links.forEach((link) => {
+            link.addEventListener("click", (e) => {
+                const actionKey = (link.getAttribute("data-sidebar-action") || "").trim().toLowerCase();
+                const targetTab = link.getAttribute("data-target-tab") || actionTabMap[actionKey];
+
+                if (link.getAttribute("href") === "#" || targetTab || actionKey) {
+                    e.preventDefault();
+                }
+
+                links.forEach((item) => item.classList.remove("active"));
+                link.classList.add("active");
+
+                if (targetTab) {
+                    activateWorkbenchTab(targetTab);
+                }
+
+                const presetPrompt = link.getAttribute("data-preset-prompt");
+                const input = byId("promptInput");
+                if (presetPrompt && input && !isBusy) {
+                    input.value = presetPrompt;
+                    input.focus();
+                }
+            });
         });
     }
 
     function bindStickyTabs() {
         const buttons = document.querySelectorAll("[data-wb-tab]");
-        const panels = document.querySelectorAll("[data-wb-panel]");
         buttons.forEach((btn) => {
             btn.addEventListener("click", () => {
                 const target = btn.getAttribute("data-wb-tab");
-                buttons.forEach((b) => b.classList.toggle("active", b === btn));
-                panels.forEach((p) => p.classList.toggle("active", p.id === target));
+                activateWorkbenchTab(target);
             });
         });
     }
@@ -66,6 +121,7 @@
 
     function createReplyBubble(metaLabel = "SYSTEM") {
         const feed = byId("chatFeed");
+        if (!feed) return { bodyEl: null, metaEl: null };
         const item = document.createElement("div");
         item.className = "chat-item is-reply";
         item.innerHTML = `
@@ -85,6 +141,10 @@
     }
 
     function streamText(bodyEl, fullText, onDone) {
+        if (!bodyEl) {
+            if (onDone) onDone();
+            return;
+        }
         const text = String(fullText || "");
         if (!text) {
             bodyEl.classList.remove("typing-cursor");
@@ -205,8 +265,10 @@
             });
         } catch (err) {
             const msg = err.name === "AbortError" ? "Đã dừng tác vụ theo yêu cầu." : `Lỗi: ${err.message}`;
-            reply.bodyEl.textContent = msg;
-            reply.bodyEl.classList.remove("typing-cursor");
+            if (reply.bodyEl) {
+                reply.bodyEl.textContent = msg;
+                reply.bodyEl.classList.remove("typing-cursor");
+            }
             setBusy(false, "Đã dừng / Lỗi", "--", "");
         }
     }
@@ -236,6 +298,7 @@
 
     document.addEventListener("DOMContentLoaded", () => {
         bindSidebarToggle();
+        bindSidebarActionStack();
         bindStickyTabs();
         bindComposer();
     });

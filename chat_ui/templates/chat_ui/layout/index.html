@@ -10,15 +10,17 @@
 
 {% block content %}
 <div class="sticky-tab-bar" role="tablist">
-    <button type="button" class="wb-tab-btn active" data-wb-tab="wb-tab-chat" role="tab">
-        Chat &amp; Điều phối
-    </button>
-    <button type="button" class="wb-tab-btn" data-wb-tab="wb-tab-repo" role="tab">
-        Bản đồ Repo &amp; Tệp
-    </button>
-    <button type="button" class="wb-tab-btn" data-wb-tab="wb-tab-plan" role="tab">
-        Kế hoạch &amp; Kiểm chứng
-    </button>
+    <div class="wb-tab-group">
+        <button type="button" class="wb-tab-btn active" data-wb-tab="wb-tab-chat" role="tab">
+            Chat &amp; Điều phối
+        </button>
+        <button type="button" class="wb-tab-btn" data-wb-tab="wb-tab-repo" role="tab">
+            Bản đồ Repo &amp; Tệp
+        </button>
+        <button type="button" class="wb-tab-btn" data-wb-tab="wb-tab-plan" role="tab">
+            Kế hoạch &amp; Kiểm chứng
+        </button>
+    </div>
 </div>
 
 <!-- TAB 1: CHAT & ĐIỀU PHỐI -->
@@ -79,17 +81,17 @@
     <div class="dj-slot-card" style="margin-bottom: 6px;">
         Slot mở rộng trang chính: Khu vực so sánh Diff / chọn Agent chuyên biệt / chạy test nhanh.
     </div>
-    <textarea id="promptInput" class="dj-prompt-box" rows="3"
-        placeholder="Nhập yêu cầu... (Enter để gửi, Alt + Enter để xuống dòng)"></textarea>
+    <div class="composer-input-row">
+        <textarea id="promptInput" class="dj-prompt-box" rows="2"
+            placeholder="Nhập yêu cầu... (Enter để gửi, Alt + Enter để xuống dòng)"></textarea>
+        <button type="submit" id="btnSendPrompt" class="dj-btn dj-btn-primary">Gửi yêu cầu</button>
+    </div>
     <div class="dj-composer-footer">
         <label class="dj-check">
             <input type="checkbox" id="allowWriteCheck" />
             <span>Cho phép ghi tệp sinh ra (giới hạn số tệp/lượt)</span>
         </label>
-        <div class="dj-actions">
-            <span class="dj-hint">Enter gửi • Alt+Enter xuống dòng</span>
-            <button type="submit" id="btnSendPrompt" class="dj-btn dj-btn-primary">Gửi yêu cầu</button>
-        </div>
+        <span class="dj-hint">Enter gửi • Alt+Enter xuống dòng</span>
     </div>
 </form>
 {% endblock %}

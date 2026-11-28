@@ -1,0 +1,75 @@
+/* ==========================================================================
+   File Path: chat_ui/static/chat_ui/css/env_switcher.css
+   Module: Chi Bao Moi Truong Dang Chay (Diem Nhan Phan Biet MAIN / SANDBOX)
+   Linked Files: chat_ui/templates/chat_ui/layout/base.html,
+                 chat_ui/static/chat_ui/css/workbench.css
+   Purpose: Hien thi diem nhan moi truong AI_sys (MAIN) va AI_sys_sandbox
+            (SANDBOX) ro rang, de nhan dien ngay khi chuyen moi truong.
+   ========================================================================== */
+
+.env-status-banner {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 10px;
+    border-radius: 5px;
+    border: 1.5px solid #2b8a88;
+    background-color: #0e292e;
+    color: #cdeeed;
+    font-size: 12px;
+    line-height: 1.25;
+    user-select: none;
+    pointer-events: none;
+    box-shadow: 0 0 0 1px rgba(43, 138, 136, 0.22);
+}
+
+.env-status-banner.is-sandbox,
+body.is-sandbox-env .env-status-banner {
+    border-color: #c47d1e;
+    background-color: #33200e;
+    color: #f7deb0;
+    box-shadow: 0 0 0 1px rgba(196, 125, 30, 0.35);
+}
+
+.env-badge-label {
+    padding: 2px 8px;
+    border-radius: 3px;
+    background-color: #267370;
+    color: #f2fbfa;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.25px;
+    white-space: nowrap;
+}
+
+.env-status-banner.is-sandbox .env-badge-label,
+body.is-sandbox-env .env-badge-label {
+    background-color: #b87419;
+    color: #fff8eb;
+}
+
+.env-path-label {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: #bfe6e4;
+    max-width: 290px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.env-status-banner.is-sandbox .env-path-label,
+body.is-sandbox-env .env-path-label {
+    color: #f3d7a3;
+}
+
+body.is-sandbox-env .workbench-grid {
+    box-shadow: inset 0 0 0 1.5px rgba(196, 125, 30, 0.45);
+}
+
+@media (max-width: 1120px) {
+    .env-path-label {
+        max-width: 170px;
+    }
+}

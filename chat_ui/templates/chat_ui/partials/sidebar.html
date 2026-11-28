@@ -1,22 +1,34 @@
 <!-- ==========================================================================
      File Path: chat_ui/templates/chat_ui/partials/sidebar.html
      Module: Sidebar Dieu Huong Ben Trai Phong Cach Django Admin
-     Linked Files: templates/chat_ui/layout/base.html,
-                   static/chat_ui/css/workbench.css
-     Purpose: Hien thi dieu huong he thong, chon chien thuat (profile) va
-              cac gioi han token/file hien hanh.
+     Linked Files: chat_ui/templates/chat_ui/layout/base.html,
+                   chat_ui/static/chat_ui/css/workbench.css,
+                   chat_ui/static/chat_ui/js/workbench.js
+     Purpose: Hien thi dieu huong he thong, nut nam cua thu/mo sidebar o
+              giua, chon chien thuat (profile) va cac gioi han token/file.
      ========================================================================== -->
 <aside class="dj-sidebar" id="djSidebar">
     <div>
         <div class="dj-box-title">QUẢN TRỊ &amp; ĐIỀU HƯỚNG</div>
         <span class="dj-section-label sidebar-collapsible">ĐIỀU HƯỚNG HỆ THỐNG</span>
         <nav class="dj-nav-list">
-            <a href="#" class="dj-nav-link active">⌂ <span class="sidebar-collapsible">Trang chính
+            <a href="#" class="dj-nav-link active" data-sidebar-action="workbench">⌂ <span
+                    class="sidebar-collapsible">Trang chính
                     (Workbench)</span></a>
-            <a href="#" class="dj-nav-link">⚙ <span class="sidebar-collapsible">Chính sách &amp; Chiến thuật</span></a>
-            <a href="#" class="dj-nav-link">⌘ <span class="sidebar-collapsible">Bản đồ Code &amp; AST</span></a>
-            <a href="#" class="dj-nav-link">▤ <span class="sidebar-collapsible">Nhật ký Token &amp; Fallback</span></a>
+            <a href="#" class="dj-nav-link" data-sidebar-action="policy">⚙ <span class="sidebar-collapsible">Chính sách
+                    &amp; Chiến thuật</span></a>
+            <a href="#" class="dj-nav-link" data-sidebar-action="ast">⌘ <span class="sidebar-collapsible">Bản đồ Code
+                    &amp; AST</span></a>
+            <a href="#" class="dj-nav-link" data-sidebar-action="logs">▤ <span class="sidebar-collapsible">Nhật ký Token
+                    &amp; Fallback</span></a>
         </nav>
+    </div>
+
+    <div class="sidebar-knob-slot">
+        <button type="button" id="btnToggleSidebar" class="sidebar-door-knob" title="Thu gọn / Mở rộng Sidebar"
+            aria-label="Thu gọn hoặc mở rộng Sidebar" aria-expanded="true">
+            <span class="knob-cap" aria-hidden="true"></span>
+        </button>
     </div>
 
     <div class="sidebar-collapsible">

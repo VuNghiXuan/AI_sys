@@ -1,44 +1,147 @@
-# Byte-compiled / optimized / DLL files
+# ============================================================================
+# File Path: .gitignore
+# Module: Quy Tac Loai Tru File Rac, File Du Lieu Lon Va File Nhay Cam Khi Push Git
+# Linked Files: .git/
+# Purpose: Ngan day file tam, cache, moi truong ao, model/vector DB, du lieu
+#          lon va file cau hinh/bi mat len kho Git.
+# ============================================================================
+
+# Byte-compiled / optimized / DLL / C extensions
 __pycache__/
 *.py[cod]
 *$py.class
+*.dll
+*.so
+*.dylib
+*.pyd
 *.egg-info/
+*.whl
+.eggs/
 dist/
 build/
+target/
 
-# Virtual environments
+# Virtual environments & package managers
 .venv/
 venv/
 env/
 ENV/
+conda-env/
+.uv/
+.poetry/
 
-# Django & local database / media / logs
+# Django, database, media, static & logs
 db.sqlite3
+db.sqlite3-shm
+db.sqlite3-wal
 db.sqlite3-journal
+*.sqlite
+*.sqlite3
+*.db
 *.log
+logs/
 /media/
 /staticfiles/
+/static_collected/
 local_settings.py
 
-# Environment variables & secrets
+# Environment variables, credentials & keys
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.crt
+*.p12
+*.pfx
+*.keystore
+secrets/
 
-# Node / frontend dependencies (nếu có)
+# Node / frontend dependencies & build outputs
 node_modules/
+.next/
+.nuxt/
+.output/
+out/
+.vite/
+.parcel-cache/
 
-# IDE & OS files
+# IDE, editors & OS metadata
 .vscode/
 .idea/
 *.swp
+*.swo
+*~
 Thumbs.db
 Desktop.ini
+.DS_Store
 
-# Local models / vector DB / cache nặng (nếu nằm trong repo)
+# AI models, embeddings, vector DB & heavy caches
 models/
+checkpoints/
+weights/
+ollama/
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.ckpt
 chroma_db/
+faiss_index/
+qdrant_storage/
+weaviate_data/
+milvus_data/
+neo4j_data/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.cache/
+
+# Large data dumps, datasets, archives & heavy media
+data/
+datasets/
+exports/
+tmp/
+temp/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+*.iso
+*.parquet
+*.feather
+*.h5
+*.hdf5
+*.pkl
+*.pickle
+*.npy
+*.npz
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.pdf
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.mp3
+*.wav
+*.flac
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# Local backups & sandbox snapshots (neu nam nham trong thu muc du an)
+backups/
+backup_01/
+backup_02/
+backup_03/
+AI_sys_sandbox/

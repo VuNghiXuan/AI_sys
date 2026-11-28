@@ -1,5 +1,5 @@
 # ============================================================================
-# File Path: chat_ui/services.py
+# File Path: chat_ui//services/services_index.py
 # Module: Tang Dieu Phoi Nghiep Vu Cho Giao Dien Chat Va API Django
 # Linked Files: core_policy/loader.py,
 #               core_policy/hardware.py,
