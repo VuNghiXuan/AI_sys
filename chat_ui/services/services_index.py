@@ -1,15 +1,17 @@
 # ============================================================================
-# File Path: chat_ui//services/services_index.py
+# File Path: chat_ui/services/services_index.py
 # Module: Tang Dieu Phoi Nghiep Vu Cho Giao Dien Chat Va API Django
-# Linked Files: core_policy/loader.py,
+# Linked Files: core_policy/env_manager.py,
+#               core_policy/loader.py,
 #               core_policy/hardware.py,
 #               core_policy/budget.py,
 #               core_policy/gateway.py,
 #               code_map/scanner.py,
 #               app_builder/executor.py,
 #               app_builder/verifier.py
-# Purpose: Xu ly prompt tu giao dien: uu tien truy van metadata/tep thuc te
-#          qua scanner, rang buoc intent ro rang truoc khi goi app_builder.
+# Purpose: Xu ly prompt tu giao dien: bam theo moi truong main/sandbox, uu tien
+#          truy van metadata/tep thuc te qua scanner, chan ghi thang AI_sys va
+#          rang buoc intent ro rang truoc khi goi app_builder.
 # ============================================================================
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from app_builder.executor import thuc_thi_yeu_cau
 from app_builder.verifier import kiem_chung_tep_da_ghi
 from code_map.scanner import quet_danh_sach_tep, tim_tep_vuot_nguong_dong
 from core_policy.budget import BoKiemSoatNganSach, uoc_luong_token
+from core_policy.env_manager import get_active_env
 from core_policy.gateway import BoDieuPhoiGateway, LoiHetNganSachHoacFallback
 from core_policy.hardware import nhan_dien_phan_cung
 from core_policy.loader import tai_cau_hinh_chien_thuat
@@ -54,15 +57,27 @@ MAU_CO_YEU_CAU_PHAN_TICH = re.compile(
 )
 
 
-def _lay_goc_du_an(goc_tuy_chon: str | Path | None = None) -> Path:
-    """Lay thu muc goc du an can quet/thao tac."""
+def _lay_ngu_canh_moi_truong() -> dict[str, Any]:
+    """Lấy thông tin môi trường hiện hành (main / sandbox) an toàn nếu chưa cấu hình."""
+    try:
+        return get_active_env()
+    except Exception:
+        logger.debug("Dùng ngữ cảnh mặc định do chưa đọc được env_manager", exc_info=True)
+        return {"active_env": "main", "active_root": str(getattr(settings, "BASE_DIR", Path.cwd()))}
+
+
+def _lay_goc_du_an(goc_tuy_chon: str | Path | None = None, env_info: dict[str, Any] | None = None) -> Path:
+    """Lấy thư mục gốc dự án theo tham số truyền vào, môi trường đang bật hoặc BASE_DIR."""
     if goc_tuy_chon:
         return Path(goc_tuy_chon).resolve()
+    env_root = (env_info or {}).get("active_root")
+    if env_root and Path(str(env_root)).exists():
+        return Path(str(env_root)).resolve()
     return Path(getattr(settings, "BASE_DIR", Path.cwd())).resolve()
 
 
 def _lay_phan_cung_dict(policy) -> dict[str, Any] | None:
-    """Lay thong tin phan cung hien tai neu ham ho tro sang_dict()."""
+    """Lấy thông tin phần cứng hiện tại để hiển thị trên bảng theo dõi."""
     try:
         ho_so = nhan_dien_phan_cung(policy.hardware)
         if hasattr(ho_so, "sang_dict"):
@@ -79,12 +94,12 @@ def _lay_phan_cung_dict(policy) -> dict[str, Any] | None:
             "gpus": [g.__dict__ for g in getattr(ho_so, "gpu_ds", [])],
         }
     except Exception as exc:
-        logger.debug("Bo qua loi lay phan cung: %s", exc)
+        logger.debug("Bỏ qua lỗi lấy phần cứng: %s", exc)
         return None
 
 
 def _lay_danh_sach_tep_thuc_te(goc: Path, prompt: str, policy) -> tuple[list[str], str]:
-    """Quet danh sach tep thuc te theo duoi neu nguoi dung co chi dinh."""
+    """Quét danh sách tệp thực tế theo đuôi nếu người dùng có chỉ định."""
     cac_duoi = [
         ("html" if m.group(1).lower() == "htm" else m.group(1).lower())
         for m in MAU_DUOI_TEP.finditer(prompt)
@@ -113,7 +128,7 @@ def _lay_danh_sach_tep_thuc_te(goc: Path, prompt: str, policy) -> tuple[list[str
 
 
 def _xu_ly_nhanh_metadata(goc: Path, prompt: str, policy) -> dict[str, Any] | None:
-    """Tra loi truc tiep tu metadata tep thuc te hoac phan cung neu khop mau."""
+    """Trả lời trực tiếp từ metadata tệp thực tế hoặc phần cứng nếu khớp mẫu."""
     m_dong = MAU_NGUONG_DONG.search(prompt)
     if m_dong:
         nguong = int(m_dong.group(1))
@@ -135,7 +150,7 @@ def _xu_ly_nhanh_metadata(goc: Path, prompt: str, policy) -> dict[str, Any] | No
             "canh_bao": [],
         }
 
-    # Chi tra nhanh scanner khi la cau hoi liet ke thuan tuy (khong kem phan tich sau)
+    # Chỉ trả nhanh scanner khi là câu hỏi liệt kê thuần túy (không kèm phân tích sâu)
     if MAU_LIET_KE_TEP.search(prompt) and not MAU_CO_YEU_CAU_PHAN_TICH.search(prompt):
         _, noi_dung = _lay_danh_sach_tep_thuc_te(goc, prompt, policy)
         t_in = uoc_luong_token(prompt)
@@ -201,10 +216,12 @@ def xu_ly_prompt_chat(
     goc_du_an: str | Path | None = None,
     gateway: BoDieuPhoiGateway | None = None,
 ) -> dict[str, Any]:
-    """Dieu phoi mot luot prompt tu UI/API va tra ve ket qua kem thong ke."""
+    """Điều phối một lượt prompt từ UI/API và trả về kết quả kèm thống kê."""
     prompt_sach = (prompt or "").strip()
     policy = tai_cau_hinh_chien_thuat(bat_buoc_tai_lai=True)
-    goc = _lay_goc_du_an(goc_du_an)
+    env_info = _lay_ngu_canh_moi_truong()
+    active_env = str(env_info.get("active_env") or "main")
+    goc = _lay_goc_du_an(goc_du_an, env_info)
     phan_cung = _lay_phan_cung_dict(policy)
 
     if not prompt_sach:
@@ -217,6 +234,7 @@ def xu_ly_prompt_chat(
             "canh_bao": [],
             "kiem_chung": None,
             "phan_cung": phan_cung,
+            "env": env_info,
         }
 
     nhanh = _xu_ly_nhanh_metadata(goc, prompt_sach, policy)
@@ -224,7 +242,27 @@ def xu_ly_prompt_chat(
         nhanh["profile"] = policy.active_profile
         nhanh["kiem_chung"] = None
         nhanh["phan_cung"] = phan_cung
+        nhanh["env"] = env_info
         return nhanh
+
+    # Khóa ghi/sửa code trực tiếp khi đang ở bản chính AI_sys để buộc làm qua Sandbox
+    muon_ghi = ghi_tep or bool(MAU_YEU_CAU_GHI_CODE.search(prompt_sach))
+    if active_env == "main" and muon_ghi:
+        return {
+            "che_do": "main_write_guarded",
+            "provider": "local_guard",
+            "tier": "guardrail",
+            "profile": policy.active_profile,
+            "noi_dung": (
+                "Đang ở bản chính MAIN (AI_sys) — không thực thi tạo/sửa/ghi tệp trực tiếp tại đây.\n"
+                "Hãy chuyển sang SANDBOX (AI_sys_sandbox) trước rồi mới thực hiện."
+            ),
+            "token": {"input": 0, "output": 0, "tong": 0},
+            "canh_bao": ["Chặn ghi/sửa trực tiếp trên MAIN (AI_sys)"],
+            "kiem_chung": None,
+            "phan_cung": phan_cung,
+            "env": env_info,
+        }
 
     budget = BoKiemSoatNganSach(policy.lay_ngan_sach_hieu_luc())
     yeu_cau_dieu_phoi = _chuan_hoa_yeu_cau_theo_intent(goc, prompt_sach, ghi_tep, policy)
@@ -238,7 +276,7 @@ def xu_ly_prompt_chat(
             ngan_sach=budget,
         )
     except LoiHetNganSachHoacFallback as exc:
-        logger.warning("Khong the thuc thi qua gateway: %s", exc)
+        logger.warning("Không thể thực thi qua gateway: %s", exc)
         return {
             "che_do": "chan_ngan_sach_hoac_loi_nguon",
             "provider": "-",
@@ -249,6 +287,7 @@ def xu_ly_prompt_chat(
             "canh_bao": [str(exc)],
             "kiem_chung": None,
             "phan_cung": phan_cung,
+            "env": env_info,
         }
 
     bao_cao_kc = None
@@ -282,4 +321,5 @@ def xu_ly_prompt_chat(
         "canh_bao": list(dict.fromkeys(canh_bao_ds)),
         "kiem_chung": bao_cao_kc,
         "phan_cung": phan_cung,
+        "env": env_info,
     }

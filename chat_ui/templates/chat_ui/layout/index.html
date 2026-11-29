@@ -2,9 +2,12 @@
      File Path: chat_ui/templates/chat_ui/layout/index.html
      Module: Trang Chinh Workbench (Tabs Co Dinh, Chat, Repo, Ke Hoach)
      Linked Files: templates/chat_ui/layout/base.html,
-                   static/chat_ui/js/workbench.js
+                   static/chat_ui/js/workbench.js,
+                   static/chat_ui/js/intent_elicitation_ui.js,
+                   static/chat_ui/js/chat_stream_client.js
      Purpose: Chua thanh tab co dinh phia tren, vung chat tach bach prompt/tra loi,
-              tab ban do repo, tab ke hoach/kiem chung va khung nhap prompt.
+              tab ban do repo, tab ke hoach/kiem chung, thanh goi y thao tac
+              nhanh va khung nhap prompt.
      ========================================================================== -->
 {% extends "chat_ui/layout/base.html" %}
 
@@ -31,8 +34,8 @@
                 <span class="chat-role-badge">HỆ THỐNG</span>
                 <span>Sẵn sàng</span>
             </div>
-            <div class="chat-bubble">Workbench đã sẵn sàng. Nhập yêu cầu bên dưới để điều phối scanner, kiểm tra phần
-                cứng hoặc thực thi tác vụ.</div>
+            <div class="chat-bubble">Workbench đã sẵn sàng. Nhập yêu cầu bên dưới để điều phối scanner, chuyển môi
+                trường (AI_sys / AI_sys_sandbox) hoặc thực thi tác vụ.</div>
         </div>
     </div>
 
@@ -78,12 +81,25 @@
 
 <!-- COMPOSER -->
 <form id="chatPromptForm" class="dj-composer">
-    <div class="dj-slot-card" style="margin-bottom: 6px;">
-        Slot mở rộng trang chính: Khu vực so sánh Diff / chọn Agent chuyên biệt / chạy test nhanh.
+    <div id="intentQuickSlot" class="dj-slot-card"
+        style="margin-bottom: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+        <span>Thao tác nhanh:</span>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('kiểm tra môi trường')">Kiểm
+            tra môi trường</button>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('chuyển sang sandbox')">Chuyển
+            Sandbox</button>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('chuyển sang main')">Chuyển
+            Main</button>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('đẩy sang ai_sys')">Đẩy
+            AI_sys (xác nhận)</button>
     </div>
     <div class="composer-input-row">
         <textarea id="promptInput" class="dj-prompt-box" rows="2"
-            placeholder="Nhập yêu cầu... (Enter để gửi, Alt + Enter để xuống dòng)"></textarea>
+            placeholder="Nhập yêu cầu... (Enter để gửi, Alt + Enter để xuống dòng; chọn nhanh theo số 1, 2, 3... hoặc sửa 2A: ...)"></textarea>
         <button type="submit" id="btnSendPrompt" class="dj-btn dj-btn-primary">Gửi yêu cầu</button>
     </div>
     <div class="dj-composer-footer">

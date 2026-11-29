@@ -3,9 +3,11 @@
      Module: Sidebar Dieu Huong Ben Trai Phong Cach Django Admin
      Linked Files: chat_ui/templates/chat_ui/layout/base.html,
                    chat_ui/static/chat_ui/css/workbench.css,
-                   chat_ui/static/chat_ui/js/workbench.js
+                   chat_ui/static/chat_ui/js/workbench.js,
+                   chat_ui/static/chat_ui/js/chat_stream_client.js
      Purpose: Hien thi dieu huong he thong, nut nam cua thu/mo sidebar o
-              giua, chon chien thuat (profile) va cac gioi han token/file.
+              giua, chon chien thuat (profile), cac gioi han token/file va
+              thao tac nhanh moi truong.
      ========================================================================== -->
 <aside class="dj-sidebar" id="djSidebar">
     <div>
@@ -24,6 +26,7 @@
         </nav>
     </div>
 
+    <!-- Nút nắm cửa nằm giữa sidebar để thu gọn hoặc mở rộng cột trái -->
     <div class="sidebar-knob-slot">
         <button type="button" id="btnToggleSidebar" class="sidebar-door-knob" title="Thu gọn / Mở rộng Sidebar"
             aria-label="Thu gọn hoặc mở rộng Sidebar" aria-expanded="true">
@@ -31,6 +34,7 @@
         </button>
     </div>
 
+    <!-- Bộ chọn chiến thuật chạy model (ưu tiên chất lượng/miễn phí, chạy cục bộ, hoặc siết ngân sách) -->
     <div class="sidebar-collapsible">
         <label for="profileSelector" class="dj-section-label">CHIẾN THUẬT (PROFILE)</label>
         <select id="profileSelector" class="dj-select">
@@ -40,14 +44,28 @@
         </select>
     </div>
 
+    <!-- Các mốc giới hạn an toàn cho từng bước và từng lượt chạy -->
     <div class="dj-limit-list sidebar-collapsible">
         <span class="dj-section-label">GIỚI HẠN HIỆN HÀNH</span>
-        <div class="dj-limit-row"><span>Max / step:</span><strong id="limMaxStep">6500 tok</strong></div>
-        <div class="dj-limit-row"><span>Max LLM calls:</span><strong id="limMaxCalls">6 / turn</strong></div>
-        <div class="dj-limit-row"><span>Max out files:</span><strong id="limMaxFiles">5 / turn</strong></div>
+        <div class="dj-limit-row"><span>Tối đa / bước:</span><strong id="limMaxStep">6500 tok</strong></div>
+        <div class="dj-limit-row"><span>Tối đa lượt gọi LLM:</span><strong id="limMaxCalls">6 / turn</strong></div>
+        <div class="dj-limit-row"><span>Tối đa tệp xuất:</span><strong id="limMaxFiles">5 / turn</strong></div>
     </div>
 
-    <div class="dj-slot-card sidebar-collapsible">
-        Slot mở rộng: Bộ lọc Agent / Preset cá nhân sẽ gắn tại đây.
+    <!-- Lối tắt thao tác nhanh môi trường AI_sys / AI_sys_sandbox -->
+    <div class="dj-slot-card sidebar-collapsible" style="display: flex; flex-direction: column; gap: 6px;">
+        <span>Lối tắt môi trường:</span>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('kiểm tra môi trường')">
+            Kiểm tra môi trường
+        </button>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('chuyển sang sandbox')">
+            Chuyển sang Sandbox
+        </button>
+        <button type="button" class="btn-quick-intent"
+            onclick="window.WorkbenchChatClient && window.WorkbenchChatClient.sendPromptText('chuyển sang main')">
+            Chuyển về Main
+        </button>
     </div>
 </aside>

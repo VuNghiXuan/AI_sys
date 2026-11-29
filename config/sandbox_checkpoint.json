@@ -1,0 +1,11 @@
+{
+  "status": "awaiting_choice",
+  "reason": "leave_sandbox_to_main",
+  "created_at": "2026-11-29T19:48:28",
+  "updated_at": "2026-11-29T21:10:00",
+  "summary": "Rời SANDBOX sang MAIN (ý định gần nhất: switch_env_main).",
+  "completed_items": [],
+  "next_step_summary": "Quay lại SANDBOX và xác nhận chạy tiếp phần việc đang làm dở.",
+  "touched_files": [],
+  "extra_context": {}
+}

@@ -4,9 +4,10 @@
      Linked Files: templates/chat_ui/layout/base.html,
                    static/chat_ui/js/telemetry.js
      Purpose: Hien thi RAM/CPU/GPU, ngan sach token, trang thai model/provider
-              dang chay va bieu do nhay thoi gian thuc.
+              dang chay, che do dinh tuyen va bieu do nhay thoi gian thuc.
      ========================================================================== -->
 <aside class="dj-telemetry" id="djTelemetry">
+    <!-- Khối theo dõi mức sử dụng RAM, CPU và biểu đồ đường theo thời gian thực -->
     <div class="telem-box">
         <div class="telem-head">
             <span>PHẦN CỨNG &amp; KHẢ DỤNG</span>
@@ -15,7 +16,7 @@
 
         <div class="meter-row">
             <div class="meter-label">
-                <span>RAM khả dụng</span>
+                <span>RAM sử dụng</span>
                 <strong id="hwRamSummary">--%</strong>
             </div>
             <div class="meter-bar-bg">
@@ -38,6 +39,7 @@
         <div id="hwGpuSummary" class="telem-subline">GPU/VRAM: Chạy CPU/RAM • Local Ready</div>
     </div>
 
+    <!-- Khối theo dõi số token vào/ra, cảnh báo và hạn mức token của lượt -->
     <div class="telem-box">
         <div class="telem-head">
             <span>TOKEN &amp; NGÂN SÁCH</span>
@@ -63,10 +65,14 @@
         </div>
     </div>
 
+    <!-- Khối hiển thị trạng thái chạy, chế độ định tuyến và thứ tự ưu tiên model -->
     <div class="telem-box">
         <div class="telem-head">
             <span>MODEL &amp; CHUỖI PROVIDER</span>
             <span id="providerChainBadge" class="telem-badge">IDLE</span>
+        </div>
+        <div class="telem-subline" style="margin-bottom: 6px;">
+            Chế độ: <strong id="telemModeBadge">sẵn sàng</strong>
         </div>
         <ul class="provider-stack">
             <li class="provider-item" data-provider-row="free_cloud">
@@ -93,6 +99,7 @@
         </ul>
     </div>
 
+    <!-- Khối theo dõi nhịp sinh token/giây -->
     <div class="telem-box">
         <div class="telem-head">
             <span>NHỊP TOKEN / TỐC ĐỘ</span>

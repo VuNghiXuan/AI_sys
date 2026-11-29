@@ -8,12 +8,14 @@
                    static/chat_ui/css/env_switcher.css,
                    static/chat_ui/js/telemetry.js,
                    static/chat_ui/js/workbench.js,
+                   static/chat_ui/js/intent_elicitation_ui.js,
+                   static/chat_ui/js/chat_stream_client.js,
                    static/chat_ui/js/env_switcher.js,
                    templates/chat_ui/partials/sidebar.html,
                    templates/chat_ui/partials/telemetry_panel.html
      Purpose: Dinh nghia topbar phong cach Django Admin, chi bao trang thai moi
-              truong AI_sys / AI_sys_sandbox (dieu khien qua chat), luoi 3 cot
-              va noi dung dan API chat.
+              truong AI_sys / AI_sys_sandbox (dieu khien qua chat), trang thai
+              checkpoint, luoi 3 cot va noi dung dan API chat.
      ========================================================================== -->
 <!DOCTYPE html>
 <html lang="vi">
@@ -27,7 +29,10 @@
     <link rel="stylesheet" href="{% static 'chat_ui/css/env_switcher.css' %}" />
 </head>
 
-<body class="dj-admin-workbench {% if env_info.active_env == 'sandbox' %}is-sandbox-env{% endif %}"
+<body
+    class="dj-admin-workbench {% if env_info.active_env == 'sandbox' %}is-sandbox-env{% endif %}{% if has_checkpoint %} has-sandbox-checkpoint{% endif %}"
+    data-active-env="{{ env_info.active_env|default:'main' }}"
+    data-has-checkpoint="{% if has_checkpoint %}1{% else %}0{% endif %}"
     data-chat-api-url="{% block chat_api_url %}{% url 'chat_ui:api_chat' %}{% endblock %}"
     data-telemetry-url="{% block telemetry_url %}{% endblock %}" data-env-status-url="{% url 'chat_ui:env_status' %}"
     data-env-switch-url="{% url 'chat_ui:env_switch' %}">
@@ -42,10 +47,11 @@
         </div>
 
         <div id="env-switcher-bar"
-            class="topbar-group env-status-banner {% if env_info.active_env == 'sandbox' %}is-sandbox{% endif %}"
+            class="topbar-group env-status-banner {% if env_info.active_env == 'sandbox' %}is-sandbox{% endif %}{% if has_checkpoint %} has-checkpoint{% endif %}"
             aria-live="polite">
             <span id="env-current-badge" class="env-badge-label env-badge">
                 {% if env_info.active_env == 'sandbox' %}SANDBOX: AI_sys_sandbox{% else %}MAIN: AI_sys{% endif %}
+                {% if has_checkpoint and env_info.active_env == 'sandbox' %} [Checkpoint]{% endif %}
             </span>
             <span id="env-current-path" class="env-path-label env-path-text">
                 {{ env_info.active_root|default:"D:\\ThanhVu\\ChatBox\\AI_sys" }}
@@ -77,6 +83,8 @@
     </script>
     <script src="{% static 'chat_ui/js/telemetry.js' %}"></script>
     <script src="{% static 'chat_ui/js/workbench.js' %}"></script>
+    <script src="{% static 'chat_ui/js/intent_elicitation_ui.js' %}"></script>
+    <script src="{% static 'chat_ui/js/chat_stream_client.js' %}"></script>
     <script src="{% static 'chat_ui/js/env_switcher.js' %}"></script>
 </body>
 

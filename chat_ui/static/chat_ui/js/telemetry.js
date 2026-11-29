@@ -1,11 +1,12 @@
 /* ============================================================================
- * File Path: chat_ui/static/chat_ui/js/telemetry.js
- * Module: Bo Ve Tinh Telemetry Va Bieu Do Thoi Gian Thuc
- * Linked Files: templates/chat_ui/partials/telemetry_panel.html,
- *               static/chat_ui/js/workbench.js
- * Purpose: Cap nhat RAM/CPU/Token/Model dang chay, ve bieu do sparkline nhay
- *          lien tuc va doc so do phan cung thuc neu endpoint tra ve.
- * ============================================================================ */
+- File Path: chat_ui/static/chat_ui/js/telemetry.js
+- Module: Bo Ve Tinh Telemetry Va Bieu Do Thoi Gian Thuc
+- Linked Files: templates/chat_ui/partials/telemetry_panel.html,
+-               static/chat_ui/js/workbench.js,
+-               static/chat_ui/js/chat_stream_client.js
+- Purpose: Cap nhat RAM/CPU/Token/Model dang chay, ve bieu do sparkline nhay
+-          lien tuc va doc so do phan cung thuc neu endpoint tra ve.
+- ============================================================================ */
 
 (() => {
     const SAMPLE_LEN = 32;
@@ -25,12 +26,14 @@
         return document.getElementById(id);
     }
 
+    /* Day gia tri moi vao mang lich su de ve bieu do duong */
     function pushSample(arr, val) {
         const clamped = Math.max(0, Math.min(100, Number(val) || 0));
         arr.push(clamped);
         if (arr.length > SAMPLE_LEN) arr.shift();
     }
 
+    /* Ve duong bieu do nho (sparkline) len the canvas */
     function drawLineChart(canvasId, series, strokeColor) {
         const canvas = el(canvasId);
         if (!canvas) return;
@@ -60,6 +63,7 @@
         ctx.stroke();
     }
 
+    /* Cap nhat thanh phan tram va bieu do RAM / CPU */
     function renderHardware() {
         const ramBar = el("ramMeterFill");
         const cpuBar = el("cpuMeterFill");
@@ -77,6 +81,7 @@
         drawLineChart("cpuSparkCanvas", state.cpuSeries, "#0d9488");
     }
 
+    /* Cap nhat toc do token/giay va bieu do luong token */
     function renderTokenRate() {
         const rateLbl = el("tokRateBadge");
         if (rateLbl) rateLbl.textContent = `${state.tokPerSec.toFixed(1)} tok/s`;
@@ -87,6 +92,7 @@
         drawLineChart("tokenFlowCanvas", state.tokSeries, "#d97706");
     }
 
+    /* Cap nhat trang thai dang chay hay cho, ten model va nha cung cap */
     function setRunningState(running, modelName = "", providerName = "") {
         state.isRunning = Boolean(running);
         if (modelName) state.activeModel = modelName;
@@ -113,6 +119,7 @@
         });
     }
 
+    /* Ap dung so lieu phan cung, token, canh bao va che do tu phan hoi server */
     function applyServerTelemetry(payload = {}) {
         const hw = payload.phan_cung || payload.hardware || null;
         if (hw) {
@@ -143,10 +150,16 @@
         const warns = Array.isArray(payload.canh_bao) ? payload.canh_bao.length : 0;
         if (el("telemWarnCount")) el("telemWarnCount").textContent = `${warns} CẢNH BÁO`;
 
+        const modeEl = el("telemModeBadge");
+        if (modeEl && payload.che_do) {
+            modeEl.textContent = String(payload.che_do);
+        }
+
         const modelText = payload.model || payload.tier || payload.provider || "--";
         setRunningState(false, modelText, payload.provider || "");
     }
 
+    /* Nhip ve dinh ky moi 750ms */
     function tick() {
         if (state.isRunning) {
             const jitterCpu = (Math.random() - 0.35) * 16;
@@ -165,6 +178,7 @@
         renderTokenRate();
     }
 
+    /* Doc so do phan cung thuc tu endpoint neu co khai bao */
     async function pollRealTelemetry() {
         const endpoint = document.body.dataset.telemetryUrl;
         if (!endpoint) return;

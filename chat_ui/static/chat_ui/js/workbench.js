@@ -1,18 +1,17 @@
-/* ============================================================================
+/* ==========================================================================
    File Path: chat_ui/static/chat_ui/js/workbench.js
-   Module: Dieu Phoi Giao Dien Chat, Tab Co Dinh, Ngan Xep Sidebar Va Go Chu
+   Module: Dieu Phoi Giao Dien Workbench, Tab Co Dinh, Sidebar Va Trang Thai
    Linked Files: chat_ui/templates/chat_ui/layout/base.html,
                  chat_ui/templates/chat_ui/layout/index.html,
                  chat_ui/templates/chat_ui/partials/sidebar.html,
-                 chat_ui/static/chat_ui/js/telemetry.js
-   Purpose: Xu ly thu gon/mo rong sidebar bang nut nam cua, ngan xep action
-            tren sidebar, chuyen tab co dinh, gui prompt toi api_chat, hien
-            trang thai chay song dong va stream chu muot ma.
-   ============================================================================ */
+                 chat_ui/static/chat_ui/js/chat_stream_client.js,
+                 chat_ui/static/chat_ui/js/telemetry.js,
+                 chat_ui/static/chat_ui/js/env_switcher.js
+   Purpose: Thu gon/mo rong sidebar, ngan xep action tren sidebar, chuyen tab,
+            cap nhat trang thai chay/dong ho giay va dong bo thong bao env.
+   ========================================================================== */
 
 (() => {
-    let isBusy = false;
-    let abortCtrl = null;
     let elapsedInterval = null;
     let startTimeMs = 0;
 
@@ -20,11 +19,7 @@
         return document.getElementById(id);
     }
 
-    function getCsrfToken() {
-        const el = document.querySelector("[name=csrfmiddlewaretoken]");
-        return el ? el.value : "";
-    }
-
+    /* Thu gon hoac mo rong cot sidebar ben trai */
     function bindSidebarToggle() {
         const btn = byId("btnToggleSidebar");
         const grid = byId("workbenchGrid");
@@ -37,6 +32,7 @@
         });
     }
 
+    /* Kich hoat tab va khu vuc noi dung tuong ung */
     function activateWorkbenchTab(tabId) {
         if (!tabId) return;
         const buttons = document.querySelectorAll("[data-wb-tab]");
@@ -53,7 +49,7 @@
         });
     }
 
-    /* NGAN XEP ACTION TREN SIDEBAR: DONG BO TAB / DIEU HUONG / GOI Y LENH CHAT */
+    /* Ngan xep action tren sidebar: dong bo tab / dieu huong / dien san cau lenh */
     function bindSidebarActionStack() {
         const links = document.querySelectorAll(".dj-nav-link, [data-sidebar-action]");
         if (!links.length) return;
@@ -83,7 +79,7 @@
 
                 const presetPrompt = link.getAttribute("data-preset-prompt");
                 const input = byId("promptInput");
-                if (presetPrompt && input && !isBusy) {
+                if (presetPrompt && input) {
                     input.value = presetPrompt;
                     input.focus();
                 }
@@ -95,84 +91,26 @@
         const buttons = document.querySelectorAll("[data-wb-tab]");
         buttons.forEach((btn) => {
             btn.addEventListener("click", () => {
-                const target = btn.getAttribute("data-wb-tab");
-                activateWorkbenchTab(target);
+                activateWorkbenchTab(btn.getAttribute("data-wb-tab"));
             });
         });
     }
 
-    function appendPromptBubble(text) {
-        const feed = byId("chatFeed");
-        if (!feed) return;
-        const item = document.createElement("div");
-        item.className = "chat-item is-prompt";
-        item.innerHTML = `
-      <div class="chat-meta">
-        <span class="chat-role-badge">BẠN • PROMPT</span>
-        <span>${new Date().toLocaleTimeString("vi-VN")}</span>
-      </div>
-      <div class="chat-bubble"></div>
-    `;
-        item.querySelector(".chat-bubble").textContent = text;
-        feed.appendChild(item);
-        const panel = byId("wb-tab-chat");
-        if (panel) panel.scrollTop = panel.scrollHeight;
-    }
-
-    function createReplyBubble(metaLabel = "SYSTEM") {
-        const feed = byId("chatFeed");
-        if (!feed) return { bodyEl: null, metaEl: null };
-        const item = document.createElement("div");
-        item.className = "chat-item is-reply";
-        item.innerHTML = `
-      <div class="chat-meta">
-        <span class="chat-role-badge">TRẢ LỜI</span>
-        <span data-reply-meta>${metaLabel}</span>
-      </div>
-      <div class="chat-bubble typing-cursor" data-reply-body></div>
-    `;
-        feed.appendChild(item);
-        const panel = byId("wb-tab-chat");
-        if (panel) panel.scrollTop = panel.scrollHeight;
-        return {
-            bodyEl: item.querySelector("[data-reply-body]"),
-            metaEl: item.querySelector("[data-reply-meta]"),
-        };
-    }
-
-    function streamText(bodyEl, fullText, onDone) {
-        if (!bodyEl) {
-            if (onDone) onDone();
-            return;
-        }
-        const text = String(fullText || "");
-        if (!text) {
-            bodyEl.classList.remove("typing-cursor");
-            if (onDone) onDone();
-            return;
-        }
-
-        const stepSize = text.length > 1500 ? 20 : text.length > 500 ? 9 : 3;
-        let idx = 0;
-
-        function step() {
-            idx = Math.min(text.length, idx + stepSize);
-            bodyEl.textContent = text.slice(0, idx);
-            const panel = byId("wb-tab-chat");
-            if (panel) panel.scrollTop = panel.scrollHeight;
-
-            if (idx < text.length) {
-                requestAnimationFrame(step);
-            } else {
-                bodyEl.classList.remove("typing-cursor");
-                if (onDone) onDone();
+    /* Hien thi thong bao moi truong/checkpoint khi chuyen env qua UI */
+    function bindEnvNoticeListener() {
+        document.addEventListener("vnx:env-notice", (ev) => {
+            const detail = ev && ev.detail;
+            if (!detail || !detail.notice) return;
+            const stepLbl = byId("liveStepText");
+            const strip = byId("liveStatusBanner");
+            if (stepLbl && strip && strip.classList.contains("is-hidden")) {
+                stepLbl.textContent = detail.notice.split("\n")[0];
             }
-        }
-        requestAnimationFrame(step);
+        });
     }
 
+    /* Cap nhat trang thai dang chay, dong ho giay va nut Dung */
     function setBusy(busy, stepMsg = "", modelName = "", providerName = "") {
-        isBusy = busy;
         const badge = byId("globalRunStatus");
         const strip = byId("liveStatusBanner");
         const stepLbl = byId("liveStepText");
@@ -206,100 +144,12 @@
         }
     }
 
-    async function handleSendPrompt(event) {
-        event.preventDefault();
-        if (isBusy) return;
-
-        const input = byId("promptInput");
-        const allowWrite = byId("allowWriteCheck");
-        const promptText = (input ? input.value : "").trim();
-        if (!promptText) return;
-
-        const selector = byId("profileSelector");
-        const profile = selector ? selector.value : "quality_first_free_first";
-        const apiUrl = document.body.dataset.chatApiUrl || "/api/chat/";
-
-        input.value = "";
-        appendPromptBubble(promptText);
-        const reply = createReplyBubble(`Profile: ${profile}`);
-        setBusy(true, "Đang quét ngữ cảnh & điều phối model...", profile, "local_ollama");
-
-        abortCtrl = new AbortController();
-
-        try {
-            const res = await fetch(apiUrl, {
-                method: "POST",
-                signal: abortCtrl.signal,
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": getCsrfToken(),
-                },
-                body: JSON.stringify({
-                    prompt: promptText,
-                    ghi_tep: Boolean(allowWrite && allowWrite.checked),
-                    profile,
-                }),
-            });
-
-            const data = await res.json();
-            if (!res.ok && !data.noi_dung) {
-                throw new Error(data.error || `HTTP ${res.status}`);
-            }
-
-            if (data.profile && byId("topProfileName")) {
-                byId("topProfileName").textContent = data.profile;
-            }
-
-            const content = data.noi_dung || data.reply || data.message || JSON.stringify(data, null, 2);
-            const modelUsed = data.provider || data.tier || data.profile || profile;
-
-            setBusy(true, "Đang hiển thị phản hồi...", modelUsed, data.provider || "");
-            streamText(reply.bodyEl, content, () => {
-                if (reply.metaEl) {
-                    reply.metaEl.textContent = `${data.che_do || "gateway"} • ${modelUsed}`;
-                }
-                if (window.WorkbenchTelemetry) {
-                    window.WorkbenchTelemetry.applyServerTelemetry(data);
-                }
-                setBusy(false, "Hoàn tất", modelUsed, data.provider || "");
-            });
-        } catch (err) {
-            const msg = err.name === "AbortError" ? "Đã dừng tác vụ theo yêu cầu." : `Lỗi: ${err.message}`;
-            if (reply.bodyEl) {
-                reply.bodyEl.textContent = msg;
-                reply.bodyEl.classList.remove("typing-cursor");
-            }
-            setBusy(false, "Đã dừng / Lỗi", "--", "");
-        }
-    }
-
-    function bindComposer() {
-        const form = byId("chatPromptForm");
-        const textarea = byId("promptInput");
-        const btnStop = byId("btnStopRun");
-
-        if (form) form.addEventListener("submit", handleSendPrompt);
-
-        if (textarea) {
-            textarea.addEventListener("keydown", (e) => {
-                if (e.key === "Enter" && !e.altKey && !e.shiftKey) {
-                    e.preventDefault();
-                    if (form) form.requestSubmit();
-                }
-            });
-        }
-
-        if (btnStop) {
-            btnStop.addEventListener("click", () => {
-                if (abortCtrl) abortCtrl.abort();
-            });
-        }
-    }
-
     document.addEventListener("DOMContentLoaded", () => {
         bindSidebarToggle();
         bindSidebarActionStack();
         bindStickyTabs();
-        bindComposer();
+        bindEnvNoticeListener();
     });
+
+    window.WorkbenchUI = { setBusy, activateWorkbenchTab };
 })();
