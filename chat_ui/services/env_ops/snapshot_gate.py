@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 import ast
 import datetime
 import logging
@@ -33,7 +35,7 @@ def _prune_old_snapshots(snap_dir: Path, keep_versions: int = MAX_SNAPSHOT_VERSI
     removed: List[str] = []
     if len(entries) > keep_versions:
         for stale in entries[: len(entries) - keep_versions]:
-            shutil.rmtree(stale)
+            shutil.rmtree(stale, onerror=_remove_readonly_onerror)
             removed.append(stale.name)
     return removed
 
@@ -119,3 +121,10 @@ def format_quality_gate_blockers(report: Dict[str, object]) -> str:
             lines.append(f"  * {item}")
     lines.append("Vui lòng sửa lỗi cú pháp và tách nhỏ file < 300 dòng trên SANDBOX trước khi đẩy sang AI_sys.")
     return "\n".join(lines)
+
+def _remove_readonly_onerror(func, path, _exc_info) -> None:
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+    except OSError:
+        logger.warning("Không thể xóa file/thư mục bị khóa tạm thời: %s", path)

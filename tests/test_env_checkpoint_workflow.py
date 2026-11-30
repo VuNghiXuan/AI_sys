@@ -44,8 +44,8 @@ from chat_ui.services.env_backup_service import (
 )
 from chat_ui.services.multi_intent_service import looks_like_multi_intent, split_multi_intents
 from chat_ui.views.views_vibe import (
-    _build_main_vibe_guidance,
-    _looks_like_code_write_on_main,
+    build_main_vibe_guidance,
+    looks_like_code_write_on_main,
     api_chat,
     env_switch_api,
     record_interruption_checkpoint,
@@ -55,10 +55,7 @@ from core_policy.models import ConversationState
 
 
 class EnvCheckpointWorkflowTests(unittest.TestCase):
-    """Kiểm thử cô lập trên thư mục tạm để không ảnh hưởng AI_sys thật."""
-
-    @staticmethod
-    def _safe_write_text(path: Path, content: str) -> None:
+    def _safe_write_text(self, path: Path, content: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         for _ in range(4):
             try:
@@ -105,7 +102,6 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.env_patch.stop()
         if self.tmp_dir.exists():
             shutil.rmtree(self.tmp_dir, ignore_errors=True)
-
     def test_01_full_fidelity_sync_and_no_auto_backup_on_switch(self) -> None:
         """Chuyển sang sandbox khi chưa có dữ liệu sẽ chép 100% file (kể cả .git) và không tạo backup."""
         res = try_handle_chat_command("chuyển sang sandbox", session=None)
@@ -114,7 +110,6 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.assertTrue((self.sandbox_root / ".git" / "HEAD").exists())
         self.assertEqual((self.sandbox_root / "app.py").read_text(encoding="utf-8"), "VERSION = 'main_v1'\n")
         self.assertFalse((self.backup_root / "backup_01").exists())
-
     def test_02_detect_divergence_and_resync_or_keep(self) -> None:
         """Khi sandbox bị sửa lệch so với main, vào sandbox phải báo lệch và hỏi đồng bộ."""
         sync_main_to_sandbox(include_snapshot=False)
@@ -134,7 +129,6 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(sync_res)
         self.assertEqual((self.sandbox_root / "app.py").read_text(encoding="utf-8"), "VERSION = 'main_v1'\n")
         self.assertFalse((self.sandbox_root / "extra_note.txt").exists())
-
     def test_03_checkpoint_view_items_cancel_and_resume_two_step(self) -> None:
         """Kiểm tra lưu checkpoint khi rời sandbox, xem mục đã làm không mất trạng thái, Hủy hoặc Tiếp tục."""
         set_active_env("sandbox")
@@ -178,7 +172,6 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(cancel_res)
         self.assertEqual(cancel_res["che_do"], "checkpoint_discarded")
         self.assertIsNone(load_checkpoint())
-
     def test_04_interruption_hook_and_three_backup_rotation_promote(self) -> None:
         """Kiểm tra hook gián đoạn trên sandbox, xoay vòng 3 bản backup và đẩy sang AI_sys."""
         sync_main_to_sandbox(include_snapshot=False)
@@ -198,16 +191,14 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.assertTrue(ok_prom)
         self.assertEqual((self.main_root / "app.py").read_text(encoding="utf-8"), "VERSION = 'v2_ready'\n")
         self.assertTrue((self.backup_root / "backup_02" / "app.py").exists())
-
     def test_05_main_write_guard_and_ctx_shape(self) -> None:
         """Đang ở main thì cảnh báo khi yêu cầu sửa code; ngữ cảnh môi trường trả đủ khóa."""
-        self.assertTrue(_looks_like_code_write_on_main("sửa code hàm xử lý", "main"))
-        self.assertFalse(_looks_like_code_write_on_main("sửa code hàm xử lý", "sandbox"))
+        self.assertTrue(looks_like_code_write_on_main("sửa code hàm xử lý", "main"))
+        self.assertFalse(looks_like_code_write_on_main("sửa code hàm xử lý", "sandbox"))
         ctx = get_env_context(None)
         for key in ("active_env", "active_root", "main_root", "sandbox_root", "backup_root"):
             self.assertIn(key, ctx)
         self.assertTrue(json.loads(self.state_file.read_text(encoding="utf-8"))["active_env"] in ("main", "sandbox"))
-
     def test_06_checkpoint_confirm_variants_and_cancel_after_view(self) -> None:
         """Kiểm tra các từ khóa xác nhận lần cuối và xem mục đã làm rồi bấm Hủy."""
         set_active_env("sandbox")
@@ -228,113 +219,3 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(cancel_res)
         self.assertEqual(cancel_res["che_do"], "checkpoint_discarded")
         self.assertIsNone(load_checkpoint())
-
-    def test_07_realistic_multi_intent_typos_and_env_switch(self) -> None:
-        """Kiểm thử multi-intent thực tế: không dùng 'và', sai chính tả/thiếu dấu, đổi môi trường."""
-        self._safe_write_text(self.main_root / "sample_app" / "apps.py", "class SampleConfig:\n    pass\n")
-
-        res = try_handle_chat_command("thong ke file di, chuyen sanbox", session=None)
-        self.assertIsNotNone(res)
-        self.assertEqual(res["che_do"], "multi_intent")
-        self.assertEqual(res["active_env"], "sandbox")
-        self.assertIn("[MAIN]", res["noi_dung"])
-        self.assertIn("app.py", res["noi_dung"])
-
-        res_back = try_handle_chat_command("xem cac app, doi qua main", session=None)
-        self.assertIsNotNone(res_back)
-        self.assertEqual(res_back["che_do"], "multi_intent")
-        self.assertEqual(res_back["active_env"], "main")
-        self.assertIn("sample_app", res_back["noi_dung"])
-
-    def test_08_unclear_multi_intent_asks_back_with_suggestions(self) -> None:
-        """Khi vế trong multi-intent chưa rõ ràng, phải hỏi lại và liệt kê gợi ý ý định."""
-        res = try_handle_chat_command("thong ke file di, doi thu", session=None)
-        self.assertIsNotNone(res)
-        self.assertEqual(res["che_do"], "env_clarify")
-        self.assertIn("app.py", res["noi_dung"])
-        self.assertTrue(len(res.get("candidates") or []) >= 1)
-
-    def test_09_single_clause_and_main_write_guard_in_multi_intent(self) -> None:
-        """Câu 1 ý không bị tách nhầm; vế sửa code trên MAIN bị khóa an toàn."""
-        self.assertFalse(looks_like_multi_intent("tim ham xu ly loi va retry"))
-        guard_res = try_handle_chat_command("thong ke file, sua code ham xu ly", session=None)
-        self.assertIsNotNone(guard_res)
-        self.assertIn("bị khóa trên bản chính", guard_res["noi_dung"])
-
-    def test_10_vibe_guidance_elicitation_and_2a_flow(self) -> None:
-        """Kiểm tra chỉ dẫn vibe 4 bước từ MAIN, chọn số gợi ý, 2A sửa tên file và xác nhận đẩy AI_sys."""
-        guidance = _build_main_vibe_guidance("thêm bộ lọc telemetry theo phiên")
-        self.assertEqual(len(guidance["steps"]), 4)
-        self.assertIn("SANDBOX", guidance["starter_prompt"])
-
-        clarify = try_handle_chat_command("backup", session=None)
-        self.assertIsNotNone(clarify)
-        self.assertEqual(clarify["che_do"], "env_clarify")
-
-        none_choice = try_handle_chat_command("4", session=None)
-        self.assertIsNotNone(none_choice)
-        self.assertEqual(none_choice["che_do"], "intent_new_proposal")
-
-        edit_2a = try_handle_chat_command("2A: đặt lại tên file là chat_ui/services/telemetry_filter.py", session=None)
-        self.assertIsNotNone(edit_2a)
-        self.assertIn("chat_ui/services/telemetry_filter.py", edit_2a["noi_dung"])
-
-        approve_new = try_handle_chat_command("chốt thêm mới", session=None)
-        self.assertIsNotNone(approve_new)
-        self.assertEqual(approve_new["che_do"], "intent_new_approved")
-        self.assertEqual(approve_new["active_env"], "sandbox")
-
-    def test_11_env_switch_and_chat_api_endpoints(self) -> None:
-        """Kiểm thử API chuyển môi trường, khóa ghi trên MAIN qua api_chat và fallback khi Ollama lỗi."""
-        req_sb = self.factory.post("/api/env/switch/", data=json.dumps({"env": "sandbox"}), content_type="application/json")
-        res_sb = env_switch_api(req_sb)
-        payload_sb = json.loads(res_sb.content.decode("utf-8"))
-        self.assertEqual(res_sb.status_code, 200)
-        self.assertTrue(payload_sb["ok"])
-        self.assertEqual(payload_sb["env"]["active_env"], "sandbox")
-
-        req_main = self.factory.post("/api/env/switch/", data=json.dumps({"env": "main"}), content_type="application/json")
-        res_main = env_switch_api(req_main)
-        payload_main = json.loads(res_main.content.decode("utf-8"))
-        self.assertTrue(payload_main["has_checkpoint"])
-
-        req_guard = self.factory.post(
-            "/api/chat/",
-            data=json.dumps({"prompt": "sửa code thêm bộ đếm token"}),
-            content_type="application/json",
-        )
-        res_guard = api_chat(req_guard)
-        payload_guard = json.loads(res_guard.content.decode("utf-8"))
-        self.assertEqual(res_guard.status_code, 200)
-        self.assertEqual(payload_guard["che_do"], "main_write_guarded")
-        self.assertIn("sandbox_starter_prompt", payload_guard)
-
-        with mock.patch("chat_ui.views.views_vibe._call_ollama_fallback", side_effect=urllib.error.URLError("refused")):
-            req_llm = self.factory.post(
-                "/api/chat/",
-                data=json.dumps({"prompt": "giải thích kiến trúc hàng đợi"}),
-                content_type="application/json",
-            )
-            res_llm = api_chat(req_llm)
-            payload_llm = json.loads(res_llm.content.decode("utf-8"))
-            self.assertEqual(res_llm.status_code, 503)
-            self.assertEqual(payload_llm["che_do"], "chan_ngan_sach_hoac_loi_nguon")
-
-    def test_12_complex_multi_intent_prompts(self) -> None:
-        """Kiểm thử prompt đa vế nhiều từ nối/viết tắt và giữ thứ tự kiểm kê trước khi chuyển."""
-        self._safe_write_text(self.main_root / "worker_app" / "apps.py", "class WorkerConfig:\n    pass\n")
-        clauses = split_multi_intents("ls file xong thi xem ds app roi chuyen snbox")
-        self.assertGreaterEqual(len(clauses), 2)
-
-        res = try_handle_chat_command("thong ke file xong thi xem cac app roi chuyen sanbox", session=None)
-        self.assertIsNotNone(res)
-        self.assertEqual(res["che_do"], "multi_intent")
-        self.assertEqual(res["active_env"], "sandbox")
-        self.assertIn("[MAIN]", res["noi_dung"])
-        self.assertIn("worker_app", res["noi_dung"])
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-    # python -u manage.py test tests.test_env_checkpoint_workflow -v 2

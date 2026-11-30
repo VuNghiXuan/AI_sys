@@ -1,7 +1,7 @@
 # File: chat_ui/services/router/env_actions.py | Linked: env_backup_service.py, checkpoint_service.py, core_policy/models.py
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from chat_ui.services.checkpoint_service import (
     format_checkpoint_entry_prompt,
@@ -22,19 +22,43 @@ from chat_ui.services.env_backup_service import (
 from core_policy.models import ConversationState
 
 
+def build_quick_options(items: List[tuple[str, str]]) -> List[Dict[str, Any]]:
+    return [
+        {"index": idx, "label": label, "command": cmd}
+        for idx, (label, cmd) in enumerate(items, start=1)
+    ]
+
+
 def build_router_payload(
     noi_dung: str,
     active_env: str,
     profile: str,
     mode: str = "env_command_router",
+    options: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    return {
+    payload: Dict[str, Any] = {
         "noi_dung": noi_dung,
         "che_do": mode,
         "provider": "local_system_control",
         "profile": profile,
         "active_env": active_env,
     }
+    if options:
+        payload["options"] = options
+    return payload
+
+
+def _build_sync_options(sync_info: Dict[str, Any], include_cancel: bool = False) -> List[Dict[str, Any]]:
+    pairs: List[tuple[str, str]] = []
+    if int(sync_info.get("missing_in_sandbox_count", 0) or 0) > 0:
+        pairs.append(("Chép bù file thiếu", "chép bù file thiếu từ main"))
+    if int(sync_info.get("different_count", 0) or 0) > 0:
+        pairs.append(("Đồng bộ sandbox", "đồng bộ sandbox"))
+    if include_cancel:
+        pairs.append(("Hủy", "Hủy"))
+    else:
+        pairs.append(("Giữ nguyên", "giữ nguyên"))
+    return build_quick_options(pairs)
 
 
 def _format_divergence_warning(sync_info: Dict[str, Any]) -> str:
@@ -59,11 +83,25 @@ def handle_enter_sandbox(
         ckpt = set_checkpoint_stage("awaiting_choice") or ckpt
         state.pending_action = "checkpoint_choice"
         state.save(update_fields=["active_env", "last_intent_code", "last_candidates_json", "pending_action", "updated_at"])
-        parts = [f"Đã chuyển => SANDBOX: {updated['active_root']}", format_checkpoint_entry_prompt(ckpt, sync_info)]
+        entry_prompt = format_checkpoint_entry_prompt(ckpt, sync_info)
+        parts = [f"Đã chuyển => SANDBOX: {updated['active_root']}", entry_prompt]
         warn = _format_divergence_warning(sync_info)
-        if warn and warn not in parts[1]:
+        already_has_warning = ("LỆCH" in entry_prompt.upper()) or ("CẢNH BÁO" in entry_prompt.upper())
+        if warn and not already_has_warning:
             parts.append(warn)
-        return build_router_payload("\n\n".join(parts), "sandbox", profile, mode="sandbox_checkpoint_pending")
+        ckpt_opts = [("Tiếp tục", "Tiếp tục")]
+        if int(sync_info.get("missing_in_sandbox_count", 0) or 0) > 0:
+            ckpt_opts.append(("Chép bù file thiếu", "chép bù file thiếu từ main"))
+        if int(sync_info.get("different_count", 0) or 0) > 0:
+            ckpt_opts.append(("Đồng bộ sandbox", "đồng bộ sandbox"))
+        ckpt_opts.append(("Hủy", "Hủy"))
+        return build_router_payload(
+            "\n\n".join(parts),
+            "sandbox",
+            profile,
+            mode="sandbox_checkpoint_pending",
+            options=build_quick_options(ckpt_opts),
+        )
 
     if sync_info["state"] == "missing_or_empty":
         ok_sync, sync_msg = sync_main_to_sandbox(include_snapshot=False)
@@ -76,7 +114,13 @@ def handle_enter_sandbox(
         state.pending_action = "confirm_sync_diverged_sandbox"
         state.save(update_fields=["active_env", "last_intent_code", "last_candidates_json", "pending_action", "updated_at"])
         msg = f"Đã chuyển => SANDBOX: {updated['active_root']}\n\n{format_sync_divergence_prompt(sync_info)}"
-        return build_router_payload(msg, "sandbox", profile, mode="sandbox_sync_diverged")
+        return build_router_payload(
+            msg,
+            "sandbox",
+            profile,
+            mode="sandbox_sync_diverged",
+            options=_build_sync_options(sync_info, include_cancel=False),
+        )
 
     state.pending_action = ""
     state.save(update_fields=["active_env", "last_intent_code", "last_candidates_json", "pending_action", "updated_at"])
@@ -107,7 +151,6 @@ def handle_enter_main(
                 summary=preserved_summary or f"Rời SANDBOX sang MAIN (ý định gần nhất: {state.last_intent_code or 'chưa rõ'}).",
                 next_step_summary=preserved_next_step or "Quay lại SANDBOX và xác nhận chạy tiếp phần việc đang làm dở.",
             )
-
             saved_note = "\nĐã tự động lưu checkpoint tiến độ trước khi rời SANDBOX."
 
     updated = set_active_env("main", session)
@@ -146,10 +189,11 @@ def execute_core_intent(
         text = (
             "Đã qua kiểm tra AST và giới hạn < 300 dòng. Cần xác nhận trước khi xoay vòng 3 bản backup và đẩy sang AI_sys:\n"
             "1) Xóa backup_03 (nếu có)\n2) Chuyển backup_02 -> backup_03, backup_01 -> backup_02\n"
-            "3) Lưu AI_sys hiện tại -> backup_01\n4) Chép 100% file đã kiểm tra từ AI_sys_sandbox -> AI_sys\n\n"
-            "Gõ 'xác nhận đẩy sang AI_sys' để thực hiện."
+            "3) Lưu AI_sys hiện tại -> backup_01\n4) Chép file đã kiểm tra từ AI_sys_sandbox -> AI_sys\n\n"
+            "Gõ 'xác nhận đẩy sang AI_sys' (hoặc số 1) để thực hiện."
         )
-        return build_router_payload(text, active_env, profile, mode="env_confirm_promote")
+        opts = build_quick_options([("Xác nhận đẩy sang AI_sys", "xác nhận đẩy sang AI_sys"), ("Hủy", "Hủy")])
+        return build_router_payload(text, active_env, profile, mode="env_confirm_promote", options=opts)
 
     if intent_code == "create_backup_snapshot":
         ok, logs = rotate_three_backups()

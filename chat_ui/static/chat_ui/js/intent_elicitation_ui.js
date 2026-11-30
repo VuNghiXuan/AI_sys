@@ -9,13 +9,19 @@
             checkpoint (Tiep tuc / Huy / chay tiep), dong bo Sandbox lech, mau
             nhap "2A: ...", lo trinh 4 buoc vibe code va dong bo nhan moi truong.
    ============================================================================ */
-
 (() => {
     function byId(id) {
         return document.getElementById(id);
     }
 
-    /* Đồng bộ nhãn, đường dẫn và màu môi trường trên topbar/body sau mỗi lượt chat */
+    function lockAllPreviousQuickActions() {
+        document.querySelectorAll(".intent-quick-actions .btn-quick-intent").forEach((btn) => {
+            btn.disabled = true;
+            btn.style.opacity = "0.55";
+            btn.style.cursor = "default";
+        });
+    }
+
     function syncEnvBadgeFromResponse(data) {
         if (!data || !data.env) return;
         const activeEnv = data.env.active_env || data.active_env;
@@ -52,7 +58,6 @@
         }
     }
 
-    /* Tạo thanh nút bấm nhanh theo số thứ tự (1, 2, 3... và số kế tiếp), checkpoint hoặc gợi ý */
     function buildQuickActionBar(data, onPickText) {
         const mode = (data && data.che_do) || "";
         const wrap = document.createElement("div");
@@ -63,46 +68,55 @@
         wrap.style.gap = "6px";
 
         let buttons = [];
-        if (mode === "env_clarify_1a_2c" || mode === "env_clarify") {
+        if (Array.isArray(data && data.options) && data.options.length > 0) {
+            buttons = data.options.map((opt, i) => {
+                const idx = opt.index || i + 1;
+                return {
+                    label: `${idx}. ${opt.label}`,
+                    sendText: opt.command || String(idx),
+                };
+            });
+        } else if (mode === "env_clarify_1a_2c" || mode === "env_clarify") {
             const candidateCount = Array.isArray(data && data.candidates) && data.candidates.length
                 ? data.candidates.length
                 : 3;
             for (let i = 1; i <= candidateCount; i += 1) {
-                buttons.push({ label: `Chọn ${i}`, sendText: String(i) });
+                buttons.push({ label: `${i}. Chọn ${i}`, sendText: String(i) });
             }
             const nextNum = String(candidateCount + 1);
-            buttons.push({ label: `${nextNum} — Không có ý nào ở trên`, sendText: nextNum });
+            buttons.push({ label: `${nextNum}. Không có ý nào ở trên`, sendText: nextNum });
         } else if (mode === "intent_new_proposal") {
             buttons = [
-                { label: "Chốt thêm mới & chuyển Sandbox", sendText: "chốt thêm mới" },
-                { label: "Sửa tên file (mẫu 2A: ...)", fillText: "2A: đặt lại tên file là " },
+                { label: "1. Chốt thêm mới & chuyển Sandbox", sendText: "chốt thêm mới" },
+                { label: "2. Sửa tên file (mẫu 2A: ...)", fillText: "2A: đặt lại tên file là " },
             ];
         } else if (mode === "sandbox_checkpoint_pending") {
             buttons = [
-                { label: "Tiếp tục", sendText: "Tiếp tục" },
-                { label: "Hủy", sendText: "Hủy" },
+                { label: "1. Tiếp tục", sendText: "Tiếp tục" },
+                { label: "2. Hủy", sendText: "Hủy" },
             ];
         } else if (mode === "checkpoint_awaiting_final_confirm") {
             buttons = [
-                { label: "Xác nhận chạy tiếp", sendText: "chạy tiếp" },
-                { label: "Hủy checkpoint", sendText: "Hủy" },
+                { label: "1. Xác nhận chạy tiếp", sendText: "chạy tiếp" },
+                { label: "2. Hủy checkpoint", sendText: "Hủy" },
             ];
         } else if (mode === "sandbox_sync_diverged") {
             buttons = [
-                { label: "Đồng bộ lại từ AI_sys", sendText: "đồng bộ sandbox" },
-                { label: "Giữ nguyên Sandbox", sendText: "giữ nguyên" },
+                { label: "1. Đồng bộ lại từ AI_sys", sendText: "đồng bộ sandbox" },
+                { label: "2. Giữ nguyên Sandbox", sendText: "giữ nguyên" },
             ];
         } else if (mode === "env_confirm_promote") {
             buttons = [
-                { label: "Xác nhận xoay vòng 3 backup & đẩy AI_sys", sendText: "xác nhận đẩy sang AI_sys" },
+                { label: "1. Xác nhận xoay vòng 3 backup & đẩy AI_sys", sendText: "xác nhận đẩy sang AI_sys" },
+                { label: "2. Hủy", sendText: "Hủy" },
             ];
         } else if (mode === "main_write_guarded") {
             buttons = [
-                { label: "Chuyển sang Sandbox ngay", sendText: "chuyển sang sandbox" },
+                { label: "1. Chuyển sang Sandbox ngay", sendText: "chuyển sang sandbox" },
             ];
             if (data && data.sandbox_starter_prompt) {
                 buttons.push({
-                    label: "Điền kế hoạch 4 bước cho Sandbox",
+                    label: "2. Điền kế hoạch 4 bước cho Sandbox",
                     fillText: data.sandbox_starter_prompt,
                 });
             }
@@ -120,6 +134,8 @@
             btn.style.cursor = "pointer";
 
             btn.addEventListener("click", () => {
+                if (btn.disabled) return;
+                lockAllPreviousQuickActions();
                 if (cfg.sendText && typeof onPickText === "function") {
                     onPickText(cfg.sendText, true);
                 } else if (cfg.fillText && typeof onPickText === "function") {
@@ -132,7 +148,6 @@
         return wrap;
     }
 
-    /* Gắn thanh nút chọn nhanh vào ngay dưới bóng trả lời vừa hiện xong */
     function attachQuickActions(replyBodyEl, data, onPickText) {
         if (!replyBodyEl || !replyBodyEl.parentElement) return;
         const oldBar = replyBodyEl.parentElement.querySelector(".intent-quick-actions");
@@ -147,5 +162,6 @@
     window.WorkbenchIntentUI = {
         syncEnvBadgeFromResponse,
         attachQuickActions,
+        lockAllPreviousQuickActions,
     };
 })();
