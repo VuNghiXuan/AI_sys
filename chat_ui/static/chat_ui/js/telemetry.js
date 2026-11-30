@@ -1,12 +1,12 @@
 /* ============================================================================
-- File Path: chat_ui/static/chat_ui/js/telemetry.js
-- Module: Bo Ve Tinh Telemetry Va Bieu Do Thoi Gian Thuc
-- Linked Files: templates/chat_ui/partials/telemetry_panel.html,
--               static/chat_ui/js/workbench.js,
--               static/chat_ui/js/chat_stream_client.js
-- Purpose: Cap nhat RAM/CPU/Token/Model dang chay, ve bieu do sparkline nhay
--          lien tuc va doc so do phan cung thuc neu endpoint tra ve.
-- ============================================================================ */
+   File Path: chat_ui/static/chat_ui/js/telemetry.js
+   Module: Bo Ve Tinh Telemetry Va Bieu Do Thoi Gian Thuc
+   Linked Files: templates/chat_ui/partials/telemetry_panel.html,
+                 static/chat_ui/js/workbench.js,
+                 static/chat_ui/js/chat_stream_client.js
+   Purpose: Cap nhat RAM/CPU/Token/Model dang chay, ve bieu do sparkline nhay
+            lien tuc va doc so do phan cung thuc neu endpoint tra ve.
+   ============================================================================ */
 
 (() => {
     const SAMPLE_LEN = 32;

@@ -7,7 +7,7 @@
                  chat_ui/templates/chat_ui/layout/index.html
    Purpose: Hien thi nut chon nhanh theo so (1, 2, 3... va so tiep theo),
             checkpoint (Tiep tuc / Huy / chay tiep), dong bo Sandbox lech, mau
-            nhap "2A: ..." va dong bo nhan moi truong main/sandbox sau moi chat.
+            nhap "2A: ...", lo trinh 4 buoc vibe code va dong bo nhan moi truong.
    ============================================================================ */
 
 (() => {
@@ -100,6 +100,12 @@
             buttons = [
                 { label: "Chuyển sang Sandbox ngay", sendText: "chuyển sang sandbox" },
             ];
+            if (data && data.sandbox_starter_prompt) {
+                buttons.push({
+                    label: "Điền kế hoạch 4 bước cho Sandbox",
+                    fillText: data.sandbox_starter_prompt,
+                });
+            }
         }
 
         if (!buttons.length) return null;

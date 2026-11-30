@@ -18,7 +18,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from django.conf import settings
 from django.http import HttpRequest, JsonResponse
@@ -48,7 +48,13 @@ _CODE_WRITE_HINTS = (
     "sua file",
     "viet code",
     "them tinh nang",
+    "them ham",
+    "them view",
     "tao file",
+    "tao app",
+    "tao module",
+    "hoan chinh code",
+    "chot code",
     "toi uu code",
     "fix bug",
 )
@@ -60,6 +66,33 @@ def _looks_like_code_write_on_main(prompt: str, active_env: str) -> bool:
         return False
     norm = normalize_vi_text(prompt)
     return any(kw in norm for kw in _CODE_WRITE_HINTS)
+
+
+def _build_main_vibe_guidance(prompt: str) -> Dict[str, Any]:
+    """Dựng lộ trình 4 chặng vibe code trên SANDBOX khi yêu cầu viết/sửa code phát sinh từ MAIN."""
+    clean_goal = " ".join((prompt or "").strip().split())
+    steps: List[str] = [
+        "1. Tạo app / khung nền: Đồng bộ AI_sys_sandbox từ AI_sys (giữ 100% file/thư mục), rà AST Symbol Map chống trùng lặp, giữ file < 300 dòng code.",
+        "2. Thêm / sửa code: Thao tác trên AI_sys_sandbox, đủ header đường dẫn/liên kết file, dùng logging chuẩn thay cho print().",
+        "3. Test & đối chiếu diff: Chạy test & so diff với mốc AI_sys; nếu hành vi thực tế lệch thì dùng phễu truy xuất trình tự trên DOS trước khi sửa.",
+        "4. Hoàn chỉnh & đẩy AI_sys: Chốt bản hoàn chỉnh trên AI_sys_sandbox, xoay vòng 3 bản backup (backup_03 -> backup_01) rồi mới đẩy sang AI_sys.",
+    ]
+    starter_prompt = (
+        f"Chuyển sang SANDBOX và thực hiện đủ 4 bước (tạo app/khung -> thêm/sửa code "
+        f"-> test & so diff -> hoàn chỉnh): {clean_goal}"
+    )
+    message = (
+        "Bạn đang ở bản chính MAIN (AI_sys) — luồng ghi/sửa code trực tiếp đang được khóa an toàn.\n"
+        f"Mục tiêu: {clean_goal}\n"
+        "Lộ trình thực hiện trên SANDBOX (AI_sys_sandbox):\n"
+        + "\n".join(steps)
+        + "\nHãy chuyển sang SANDBOX trước rồi mới thực hiện (gõ 'chuyển sang sandbox' hoặc bấm nút bên dưới)."
+    )
+    return {
+        "message": message,
+        "steps": steps,
+        "starter_prompt": starter_prompt,
+    }
 
 
 def _attach_candidates_if_clarify(res: Dict[str, Any]) -> None:
@@ -240,17 +273,17 @@ def api_chat(request: HttpRequest):
 
     # 2. Nếu đang ở bản chính (AI_sys) mà yêu cầu sửa/viết code -> chặn ghi thẳng, gợi ý chuyển Sandbox
     if _looks_like_code_write_on_main(prompt, active_env):
+        guidance = _build_main_vibe_guidance(prompt)
         return JsonResponse(
             {
-                "noi_dung": (
-                    "Bạn đang ở bản chính MAIN (AI_sys) — luồng ghi/sửa code trực tiếp đang được khóa an toàn.\n"
-                    "Hãy chuyển sang SANDBOX (AI_sys_sandbox) trước rồi mới sửa/viết code (hoặc gõ 'chuyển sang sandbox')."
-                ),
+                "noi_dung": guidance["message"],
                 "che_do": "main_write_guarded",
                 "provider": "local_guard",
                 "profile": profile,
                 "env": current_env,
                 "has_checkpoint": bool(load_checkpoint()),
+                "vibe_steps": guidance["steps"],
+                "sandbox_starter_prompt": guidance["starter_prompt"],
             }
         )
 

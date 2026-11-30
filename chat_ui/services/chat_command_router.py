@@ -21,11 +21,7 @@ from chat_ui.services.env_backup_service import get_env_context
 from chat_ui.services.intent_elicitation_helper import apply_2a_edit_if_any, match_candidate_choice
 from chat_ui.services.multi_intent_service import looks_like_multi_intent, run_multi_intent_command
 from chat_ui.services.router.env_actions import build_router_payload
-from chat_ui.services.router.single_command import (
-    handle_checkpoint_flow,
-    has_any_phrase,
-    try_single_system_command,
-)
+from chat_ui.services.router.single_command import handle_checkpoint_flow, has_any_phrase, try_single_system_command
 from core_policy.intent_seed import normalize_vi_text, seed_canonical_intents
 from core_policy.models import ConversationState, IntentAlias, IntentDefinition
 
@@ -34,10 +30,7 @@ logger = logging.getLogger(__name__)
 
 def _get_or_init_state(active_env: str, session_key: str = "default_workbench") -> ConversationState:
     """Lấy bản ghi trạng thái hội thoại trên DB và đồng bộ môi trường hiện tại."""
-    state, _ = ConversationState.objects.get_or_create(
-        session_key=session_key,
-        defaults={"active_env": active_env},
-    )
+    state, _ = ConversationState.objects.get_or_create(session_key=session_key, defaults={"active_env": active_env})
     if active_env and state.active_env != active_env:
         state.active_env = active_env
         state.save(update_fields=["active_env", "updated_at"])

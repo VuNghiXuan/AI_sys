@@ -1,13 +1,4 @@
-# ============================================================================
-# File Path: chat_ui/services/router/env_actions.py
-# Module: Dieu Khien Moi Truong MAIN / SANDBOX & 3 Backup
-# Linked Files: chat_ui/services/env_backup_service.py,
-#               chat_ui/services/checkpoint_service.py,
-#               core_policy/models.py
-# Purpose: Xu ly vao/roi SANDBOX va MAIN, kiem tra lech dong bo, xoay vong
-#          3 ban backup va day code sang AI_sys.
-# ============================================================================
-
+# File: chat_ui/services/router/env_actions.py | Linked: env_backup_service.py, checkpoint_service.py, core_policy/models.py
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
@@ -17,8 +8,11 @@ from chat_ui.services.checkpoint_service import (
     load_checkpoint,
     save_checkpoint,
     set_checkpoint_stage,
+    should_save_checkpoint_on_leave,
 )
 from chat_ui.services.env_backup_service import (
+    build_sandbox_evidence_report,
+    format_quality_gate_blockers,
     format_sync_divergence_prompt,
     inspect_sandbox_sync_state,
     rotate_three_backups,
@@ -34,7 +28,6 @@ def build_router_payload(
     profile: str,
     mode: str = "env_command_router",
 ) -> Dict[str, Any]:
-    """Tạo cấu trúc dữ liệu chuẩn trả về cho API chat."""
     return {
         "noi_dung": noi_dung,
         "che_do": mode,
@@ -44,26 +37,34 @@ def build_router_payload(
     }
 
 
+def _format_divergence_warning(sync_info: Dict[str, Any]) -> str:
+    if sync_info.get("state") != "diverged":
+        return ""
+    return f"CẢNH BÁO LỆCH ĐỒNG BỘ:\n{format_sync_divergence_prompt(sync_info)}"
+
+
 def handle_enter_sandbox(
     profile: str,
     session: Optional[dict],
     state: ConversationState,
 ) -> Dict[str, Any]:
-    """Chuyển sang SANDBOX: ưu tiên checkpoint dở dang, sau đó kiểm tra lệch đồng bộ MAIN."""
     updated = set_active_env("sandbox", session)
     state.active_env = "sandbox"
     state.last_intent_code = "switch_env_sandbox"
     state.last_candidates_json = ""
 
+    sync_info = inspect_sandbox_sync_state()
     ckpt = load_checkpoint()
     if ckpt:
         ckpt = set_checkpoint_stage("awaiting_choice") or ckpt
         state.pending_action = "checkpoint_choice"
         state.save(update_fields=["active_env", "last_intent_code", "last_candidates_json", "pending_action", "updated_at"])
-        msg = f"Đã chuyển => SANDBOX: {updated['active_root']}\n\n{format_checkpoint_entry_prompt(ckpt)}"
-        return build_router_payload(msg, "sandbox", profile, mode="sandbox_checkpoint_pending")
+        parts = [f"Đã chuyển => SANDBOX: {updated['active_root']}", format_checkpoint_entry_prompt(ckpt, sync_info)]
+        warn = _format_divergence_warning(sync_info)
+        if warn and warn not in parts[1]:
+            parts.append(warn)
+        return build_router_payload("\n\n".join(parts), "sandbox", profile, mode="sandbox_checkpoint_pending")
 
-    sync_info = inspect_sandbox_sync_state()
     if sync_info["state"] == "missing_or_empty":
         ok_sync, sync_msg = sync_main_to_sandbox(include_snapshot=False)
         state.pending_action = ""
@@ -88,15 +89,23 @@ def handle_enter_main(
     session: Optional[dict],
     state: ConversationState,
 ) -> Dict[str, Any]:
-    """Chuyển về MAIN; nếu đang rời SANDBOX thì tự lưu checkpoint an toàn trước."""
     saved_note = ""
     if active_env == "sandbox" or state.active_env == "sandbox":
-        save_checkpoint(
-            reason="leave_sandbox_to_main",
-            summary=f"Rời SANDBOX sang MAIN (ý định gần nhất: {state.last_intent_code or 'chưa rõ'}).",
-            next_step_summary="Quay lại SANDBOX và xác nhận chạy tiếp phần việc đang làm dở.",
+        sync_info = inspect_sandbox_sync_state()
+        has_changes = sync_info.get("state") == "diverged"
+        existing_ckpt = load_checkpoint() or {}
+        has_unfinished = bool(
+            state.pending_action
+            or existing_ckpt.get("status") in ("in_progress", "awaiting_choice", "awaiting_confirm")
+            or existing_ckpt.get("next_step_summary")
         )
-        saved_note = "\nĐã tự động lưu checkpoint tiến độ trước khi rời SANDBOX."
+        if should_save_checkpoint_on_leave(has_sandbox_changes=has_changes, has_unfinished_work=has_unfinished):
+            save_checkpoint(
+                reason="leave_sandbox_to_main",
+                summary=f"Rời SANDBOX sang MAIN (ý định gần nhất: {state.last_intent_code or 'chưa rõ'}).",
+                next_step_summary="Quay lại SANDBOX và xác nhận chạy tiếp phần việc đang làm dở.",
+            )
+            saved_note = "\nĐã tự động lưu checkpoint tiến độ trước khi rời SANDBOX."
 
     updated = set_active_env("main", session)
     state.active_env = "main"
@@ -114,7 +123,6 @@ def execute_core_intent(
     session: Optional[dict],
     state: ConversationState,
 ) -> Dict[str, Any]:
-    """Thực thi các ý định điều khiển hệ thống cốt lõi và cập nhật trạng thái liên turn."""
     state.last_intent_code = intent_code
     state.last_candidates_json = ""
 
@@ -125,10 +133,15 @@ def execute_core_intent(
         return handle_enter_main(active_env, profile, session, state)
 
     if intent_code == "backup_and_promote_main":
+        report = build_sandbox_evidence_report()
+        if not report.get("passed_quality_gate"):
+            state.pending_action = ""
+            state.save(update_fields=["pending_action", "last_intent_code", "last_candidates_json", "updated_at"])
+            return build_router_payload(format_quality_gate_blockers(report), active_env, profile, mode="promote_blocked_quality_gate")
         state.pending_action = "confirm_promote_main"
         state.save(update_fields=["pending_action", "last_intent_code", "last_candidates_json", "updated_at"])
         text = (
-            "Cần xác nhận trước khi xoay vòng 3 bản backup và đẩy sang AI_sys:\n"
+            "Đã qua kiểm tra AST và giới hạn < 300 dòng. Cần xác nhận trước khi xoay vòng 3 bản backup và đẩy sang AI_sys:\n"
             "1) Xóa backup_03 (nếu có)\n2) Chuyển backup_02 -> backup_03, backup_01 -> backup_02\n"
             "3) Lưu AI_sys hiện tại -> backup_01\n4) Chép 100% file đã kiểm tra từ AI_sys_sandbox -> AI_sys\n\n"
             "Gõ 'xác nhận đẩy sang AI_sys' để thực hiện."

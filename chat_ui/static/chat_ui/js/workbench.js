@@ -77,9 +77,13 @@
                     activateWorkbenchTab(targetTab);
                 }
 
+                const sendPrompt = link.getAttribute("data-send-prompt");
                 const presetPrompt = link.getAttribute("data-preset-prompt");
                 const input = byId("promptInput");
-                if (presetPrompt && input) {
+
+                if (sendPrompt && window.WorkbenchChatClient && typeof window.WorkbenchChatClient.sendPromptText === "function") {
+                    window.WorkbenchChatClient.sendPromptText(sendPrompt);
+                } else if (presetPrompt && input) {
                     input.value = presetPrompt;
                     input.focus();
                 }

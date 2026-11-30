@@ -6,8 +6,8 @@
 #               core_policy/models.py,
 #               core_policy/env_manager.py
 # Purpose: Tach va thuc thi prompt nhieu y dinh thuc te (khong dau, sai chinh
-#          ta nhe, dung dau phay/tu noi), dong thoi hoi lai + liet ke goi y
-#          khi gap ve chua ro rang cho ca MAIN va SANDBOX.
+#          ta nhe, viet tat, dung dau phay/tu noi), dong thoi hoi lai + liet ke
+#          goi y khi gap ve chua ro rang cho ca MAIN va SANDBOX.
 # ============================================================================
 
 from __future__ import annotations
@@ -32,15 +32,16 @@ _SKIP_DIRS = {
 }
 
 _SPLIT_PATTERN = re.compile(
-    r"(?:\n+|;+|,+|\b(?:sau do|tien the|dong thoi|xong|roi|va)\b)",
+    r"(?:\n+|;+|,+|\b(?:sau do thi|sau do|tien the|dong thoi|xong thi|xong|roi thi|roi|va)\b)",
     flags=re.IGNORECASE,
 )
 
 _ACTION_HINTS = (
-    "liet ke", "thong ke", "dem", "xem", "kiem tra", "chuyen", "doi", "mo", "vao", "ve",
+    "liet ke", "thong ke", "dem", "xem", "kiem tra", "kt", "ls", "ds",
+    "chuyen", "doi", "mo", "vao", "ve", "dong bo", "sync", "backup", "day code",
     "sua", "viet", "them", "tao", "fix", "code",
     "file", "tep", "app", "ung dung", "module", "package",
-    "sandbox", "sanbox", "xanbox", "main", "ai_sys", "moi truong",
+    "sandbox", "sanbox", "snbox", "xanbox", "main", "ai_sys", "moi truong", "env",
 )
 
 _WRITE_HINTS = (
@@ -48,7 +49,7 @@ _WRITE_HINTS = (
 )
 
 _SWITCH_VERBS = ("chuyen", "doi", "mo", "vao", "ve")
-_SWITCH_TARGETS = ("sandbox", "sanbox", "xanbox", "main", "ai_sys", "moi truong")
+_SWITCH_TARGETS = ("sandbox", "sanbox", "snbox", "xanbox", "main", "ai_sys", "moi truong", "env")
 _AMBIGUOUS_HINTS = ("moi truong", "moi trg", "backup", "xoay vong", "day code", "env", "doi", "chuyen")
 
 
@@ -60,7 +61,7 @@ def _is_switch_clause(norm_clause: str) -> bool:
 def _is_clear_switch_clause(norm_clause: str) -> bool:
     """Chỉ nhận diện lệnh chuyển môi trường rõ ràng khi đã nêu đích main/sandbox/moi truong."""
     return any(v in norm_clause for v in _SWITCH_VERBS) and any(
-        t in norm_clause for t in ("sandbox", "sanbox", "xanbox", "main", "ai_sys", "moi truong")
+        t in norm_clause for t in ("sandbox", "sanbox", "snbox", "xanbox", "main", "ai_sys", "moi truong", "env")
     )
 
 
@@ -76,7 +77,7 @@ def split_multi_intents(prompt: str) -> List[str]:
 
     merged: List[str] = []
     for part in parts:
-        cleaned = re.sub(r"^(?:di|nha|nhe|luon|thu|cai)\b\s*", "", part.strip(), flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"^(?:di|nha|nhe|luon|thu|cai|thi)\b\s*", "", part.strip(), flags=re.IGNORECASE).strip()
         norm = normalize_vi_text(cleaned or part)
         if not norm:
             continue
@@ -142,7 +143,7 @@ def _extract_filter_term(norm_clause: str) -> str:
     m = re.search(r"(?:trong|thu muc|o)\s+([a-z0-9_.-]+)", norm_clause)
     if m:
         candidate = m.group(1)
-        if candidate not in ("sandbox", "sanbox", "xanbox", "main", "ai", "sys", "ai_sys", "ai_sys_sandbox", "moi", "truong"):
+        if candidate not in ("sandbox", "sanbox", "snbox", "xanbox", "main", "ai", "sys", "ai_sys", "ai_sys_sandbox", "moi", "truong"):
             return candidate
     return ""
 
@@ -186,7 +187,7 @@ def _run_single_clause(
         }
 
     if any(k in norm for k in ("app", "ung dung", "module", "package")) and any(
-        k in norm for k in ("liet ke", "thong ke", "dem", "xem", "danh sach", "co nhung", "kiem tra")
+        k in norm for k in ("liet ke", "thong ke", "dem", "xem", "danh sach", "co nhung", "kiem tra", "ds", "ls")
     ):
         apps = list_project_apps(active_root)
         txt = (
@@ -196,7 +197,7 @@ def _run_single_clause(
         )
         return {"text": txt, "clarify": False, "candidates": []}
 
-    if any(k in norm for k in ("file", "tep", "cay thu muc", "cau truc", "thong ke", "liet ke")):
+    if any(k in norm for k in ("file", "tep", "cay thu muc", "cau truc", "thong ke", "liet ke", "ls", "ds")):
         flt = _extract_filter_term(norm)
         files = list_project_files(active_root, sub_filter=flt)
         scope = f" (lọc '{flt}')" if flt else ""

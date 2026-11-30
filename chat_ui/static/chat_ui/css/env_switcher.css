@@ -2,9 +2,11 @@
    File Path: chat_ui/static/chat_ui/css/env_switcher.css
    Module: Chi Bao Moi Truong Dang Chay (Diem Nhan Phan Biet MAIN / SANDBOX)
    Linked Files: chat_ui/templates/chat_ui/layout/base.html,
-                 chat_ui/static/chat_ui/css/workbench.css
+                 chat_ui/static/chat_ui/css/workbench.css,
+                 chat_ui/static/chat_ui/js/env_switcher.js,
+                 chat_ui/static/chat_ui/js/intent_elicitation_ui.js
    Purpose: Hien thi diem nhan moi truong AI_sys (MAIN) va AI_sys_sandbox
-            (SANDBOX) ro rang, de nhan dien ngay khi chuyen moi truong.
+            (SANDBOX), trang thai checkpoint va thong bao dong bo ro rang.
    ========================================================================== */
 
 .env-status-banner {
@@ -29,6 +31,11 @@ body.is-sandbox-env .env-status-banner {
     background-color: #33200e;
     color: #f7deb0;
     box-shadow: 0 0 0 1px rgba(196, 125, 30, 0.35);
+}
+
+.env-status-banner.has-checkpoint,
+body.has-sandbox-checkpoint .env-status-banner {
+    border-style: dashed;
 }
 
 .env-badge-label {
@@ -62,6 +69,17 @@ body.is-sandbox-env .env-badge-label {
 .env-status-banner.is-sandbox .env-path-label,
 body.is-sandbox-env .env-path-label {
     color: #f3d7a3;
+}
+
+.env-status-notice {
+    background: rgba(196, 125, 30, 0.14);
+    border-bottom: 1px solid rgba(196, 125, 30, 0.45);
+    color: #f7deb0;
+    padding: 6px 12px;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: pre-line;
+    flex-shrink: 0;
 }
 
 body.is-sandbox-env .workbench-grid {

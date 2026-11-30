@@ -72,7 +72,11 @@ def load_checkpoint() -> Optional[Dict[str, Any]]:
         raw = json.loads(ckpt_file.read_text(encoding="utf-8"))
         if isinstance(raw, dict) and raw.get("status") in ("interrupted", "awaiting_choice", "awaiting_final_confirm"):
             return raw
-        logger.warning("Checkpoint %s có status không hợp lệ: %s", ckpt_file, raw.get("status") if isinstance(raw, dict) else type(raw))
+        logger.warning(
+            "Checkpoint %s có status không hợp lệ: %s",
+            ckpt_file,
+            raw.get("status") if isinstance(raw, dict) else type(raw),
+        )
         return None
     except Exception:
         logger.warning("Không đọc được file checkpoint %s", ckpt_file, exc_info=True)
@@ -91,6 +95,19 @@ def clear_checkpoint() -> bool:
     except Exception:
         logger.error("Lỗi khi xóa checkpoint %s", ckpt_file, exc_info=True)
         return False
+
+
+def should_save_checkpoint_on_leave(
+    has_sandbox_changes: bool = False,
+    has_unfinished_work: bool = False,
+) -> bool:
+    """Chỉ lưu checkpoint khi rời SANDBOX nếu có lệch/thay đổi hoặc còn tác vụ/mục dở dang."""
+    if has_sandbox_changes or has_unfinished_work:
+        return True
+    ckpt = load_checkpoint()
+    if not ckpt:
+        return False
+    return bool(ckpt.get("next_step_summary") or ckpt.get("completed_items"))
 
 
 def save_checkpoint(
@@ -161,17 +178,30 @@ def format_completed_items(ckpt: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def format_checkpoint_entry_prompt(ckpt: Dict[str, Any]) -> str:
-    """Thông báo khi quay lại Sandbox và có checkpoint dở dang."""
+def format_checkpoint_entry_prompt(
+    ckpt: Dict[str, Any],
+    sync_info: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Thông báo khi quay lại Sandbox và có checkpoint dở dang (+ cảnh báo nếu lệch MAIN)."""
     summary = ckpt.get("summary", "Đang làm dở trên AI_sys_sandbox.")
     reason = ckpt.get("reason", "leave_sandbox")
     updated_at = ckpt.get("updated_at", "")
-    return (
-        f"Phát hiện checkpoint dở dang trên SANDBOX ({reason} lúc {updated_at}):\n"
-        f"- Tóm tắt: {summary}\n"
-        "- Có thể hỏi xem các mục đã làm trước khi quyết định.\n"
-        "Chọn 'Tiếp tục' để xem bước tiếp theo, hoặc 'Hủy' để xóa checkpoint này."
-    )
+    lines = [
+        f"Phát hiện checkpoint dở dang trên SANDBOX ({reason} lúc {updated_at}):",
+        f"- Tóm tắt: {summary}",
+        "- Có thể hỏi xem các mục đã làm trước khi quyết định.",
+        "Chọn 'Tiếp tục' để xem bước tiếp theo, hoặc 'Hủy' để xóa checkpoint này.",
+    ]
+    if sync_info and sync_info.get("state") == "diverged":
+        lines.extend([
+            "",
+            "CẢNH BÁO LỆCH ĐỒNG BỘ:",
+            f"- File khác nội dung: {sync_info.get('different_count', 0)}",
+            f"- File thiếu ở Sandbox (có ở main): {sync_info.get('missing_in_sandbox_count', 0)}",
+            f"- File/mục thêm ở Sandbox (chưa có ở main): {sync_info.get('extra_in_sandbox_count', 0)}",
+            "Có thể gõ 'chép bù file thiếu từ main' để lấy file còn thiếu mà vẫn giữ file đang sửa.",
+        ])
+    return "\n".join(lines)
 
 
 def format_next_step_confirm(ckpt: Dict[str, Any]) -> str:
