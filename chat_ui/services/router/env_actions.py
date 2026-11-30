@@ -100,11 +100,14 @@ def handle_enter_main(
             or existing_ckpt.get("next_step_summary")
         )
         if should_save_checkpoint_on_leave(has_sandbox_changes=has_changes, has_unfinished_work=has_unfinished):
+            preserved_summary = (existing_ckpt.get("summary") or "").strip()
+            preserved_next_step = (existing_ckpt.get("next_step_summary") or "").strip()
             save_checkpoint(
                 reason="leave_sandbox_to_main",
-                summary=f"Rời SANDBOX sang MAIN (ý định gần nhất: {state.last_intent_code or 'chưa rõ'}).",
-                next_step_summary="Quay lại SANDBOX và xác nhận chạy tiếp phần việc đang làm dở.",
+                summary=preserved_summary or f"Rời SANDBOX sang MAIN (ý định gần nhất: {state.last_intent_code or 'chưa rõ'}).",
+                next_step_summary=preserved_next_step or "Quay lại SANDBOX và xác nhận chạy tiếp phần việc đang làm dở.",
             )
+
             saved_note = "\nĐã tự động lưu checkpoint tiến độ trước khi rời SANDBOX."
 
     updated = set_active_env("main", session)
