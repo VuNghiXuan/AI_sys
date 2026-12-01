@@ -43,6 +43,10 @@ INSTALLED_APPS = [
     "code_map",
     "app_builder",
     "chat_ui",
+
+
+    # "map_code",
+    "intent_router",
 ]
 
 MIDDLEWARE = [

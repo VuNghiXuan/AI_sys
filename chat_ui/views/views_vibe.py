@@ -156,20 +156,18 @@ def api_chat(request: HttpRequest):
         attach_candidates_if_clarify(cmd_res)
         return JsonResponse(cmd_res)
 
-    if looks_like_code_write_on_main(prompt, active_env):
+    from intent_router import route_prompt_for_view
+    routed = route_prompt_for_view(prompt=prompt, active_env=active_env, ghi_tep=False, switch_env_fn=set_active_env)
+    current_env = get_active_env()
+    if routed["blocked_on_main"] or looks_like_code_write_on_main(prompt, current_env.get("active_env", "main")):
         guidance = build_main_vibe_guidance(prompt)
-        return JsonResponse(
-            {
-                "noi_dung": guidance["message"],
-                "che_do": "main_write_guarded",
-                "provider": "local_guard",
-                "profile": profile,
-                "env": current_env,
-                "has_checkpoint": bool(load_checkpoint()),
-                "vibe_steps": guidance["steps"],
-                "sandbox_starter_prompt": guidance["starter_prompt"],
-            }
-        )
+        return JsonResponse({"noi_dung": guidance["message"], "che_do": "main_write_guarded", "provider": "local_guard", "profile": profile, "env": current_env, "has_checkpoint": bool(load_checkpoint()), "vibe_steps": guidance["steps"], "sandbox_starter_prompt": guidance["starter_prompt"]})
+    if routed["has_elicitation"]:
+        msgs = [s.get("elicitation_message", "") for s in routed["elicitation_steps"] if s.get("elicitation_message")]
+        return JsonResponse({"noi_dung": "\n\n".join(msgs), "che_do": "intent_elicitation", "provider": "intent_router", "profile": profile, "env": current_env, "has_checkpoint": bool(load_checkpoint()), "steps": routed["steps"]})
+    if routed["ground_truth_steps"]:
+        gt_lines = [f"[{s.get('intent')}] {s.get('ground_truth', {}).get('summary') or s.get('ground_truth')}" for s in routed["ground_truth_steps"]]
+        return JsonResponse({"noi_dung": "\n".join(gt_lines), "che_do": "code_map_ground_truth", "provider": "intent_router", "profile": profile, "env": current_env, "has_checkpoint": bool(load_checkpoint()), "steps": routed["steps"]})
 
     try:
         reply_text = call_ollama_fallback(prompt=prompt, profile=profile, active_env=active_env)
