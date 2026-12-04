@@ -1,14 +1,14 @@
 # ============================================================================
 # File Path: core_policy/env_manager.py
-# Module: Quan Ly Trang Thai Va Duong Dan Moi Truong AI_sys / AI_sys_sandbox
+# Module: AI_sys / AI_sys_sandbox Environment State And Path Manager
 # Linked Files: config/env_state.json,
 #               chat_ui/services/env_backup_service.py,
 #               chat_ui/services/checkpoint_service.py,
 #               chat_ui/services/chat_command_router.py,
 #               chat_ui/views_vibe.py
-# Purpose: Doc/ghi trang thai moi truong (main/sandbox) nguyen tu, chuan hoa
-#          duong dan thu muc va khong tao thu muc con rong che lap trang thai
-#          chua dong bo cua Sandbox.
+# Purpose: Read/write environment state (main/sandbox) atomically, normalize
+#          directory paths, and avoid creating empty subdirectories that mask
+#          unsynced Sandbox state.
 # ============================================================================
 
 """Quản lý trạng thái và đường dẫn môi trường AI_sys và AI_sys_sandbox."""
@@ -50,7 +50,7 @@ def _get_state_file_path() -> Path:
 
 
 def _atomic_write_state(state_file: Path, payload: Dict[str, object]) -> None:
-    """Ghi file trạng thái môi trường an toàn bằng file tạm và os.replace."""
+    """Write environment state safely via temp file and os.replace."""
     state_file.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(payload, ensure_ascii=False, indent=2)
     fd, tmp_name = tempfile.mkstemp(prefix=".env_state_", suffix=".tmp", dir=str(state_file.parent))

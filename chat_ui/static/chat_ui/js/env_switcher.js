@@ -5,7 +5,6 @@
                  chat_ui/templates/chat_ui/layout/index.html,
                  chat_ui/static/chat_ui/css/env_switcher.css,
                  chat_ui/static/chat_ui/js/workbench.js,
-                 chat_ui/static/chat_ui/js/intent_elicitation_ui.js,
                  chat_ui/static/chat_ui/js/chat_stream_client.js,
                  chat_ui/views/views_vibe.py,
                  chat_ui/views/views_index.py

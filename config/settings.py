@@ -31,6 +31,7 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
+    "vibe_engine",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -41,12 +42,8 @@ INSTALLED_APPS = [
     # Apps thứ 3
     "core_policy",
     "code_map",
-    "app_builder",
-    "chat_ui",
-
-
-    # "map_code",
     "intent_router",
+    "chat_ui",
 ]
 
 MIDDLEWARE = [

@@ -1,12 +1,12 @@
 # ============================================================================
 # File Path: core_policy/loader.py
-# Module: Bo Tai Va Xac Thuc Cau Hinh Chien Thuat (YAML + Pydantic)
+# Module: Routing Policy Loader And Validator (YAML + Pydantic)
 # Linked Files: config/policy/routing_policy.yaml,
 #               core_policy/hardware.py,
 #               core_policy/budget.py,
 #               core_policy/gateway.py
-# Purpose: Doc, xac thuc va tu dong cap nhat (hot-reload) file cau hinh chien
-#          thuat dieu phoi, ngan sach token/luot goi va danh sach nha cung cap.
+# Purpose: Read, validate, and hot-reload the routing policy file covering
+#          tier routing, token/call budgets, and provider definitions.
 # ============================================================================
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class BudgetConfig(BaseModel):
-    """Cau hinh gioi han token va so lan goi theo buoc/luot."""
+    """Token and call limits per step or turn."""
 
     max_input_tokens_per_step: int = Field(default=4500, ge=256)
     max_output_tokens_per_step: int = Field(default=2000, ge=128)
@@ -36,7 +36,7 @@ class BudgetConfig(BaseModel):
 
 
 class FileLimitConfig(BaseModel):
-    """Cau hinh gioi han file dau vao, file lien quan, map va file dau ra."""
+    """Limits for input files, related files, code map, and output files."""
 
     max_input_files: int = Field(default=6, ge=1)
     max_related_files: int = Field(default=4, ge=0)
@@ -55,7 +55,7 @@ class FileLimitConfig(BaseModel):
 
 
 class HardwareConfig(BaseModel):
-    """Cau hinh tu dong nhan dien phan cung va nguong an toan local."""
+    """Hardware auto-detection and safe local threshold settings."""
 
     auto_detect: bool = True
     min_free_ram_mb: int = Field(default=2048, ge=512)
@@ -63,7 +63,7 @@ class HardwareConfig(BaseModel):
 
 
 class ProfileConfig(BaseModel):
-    """Chien thuat van hanh theo tung profile."""
+    """Runtime policy settings per profile."""
 
     allow_paid_fallback: bool = False
     tier_order: list[str] = Field(default_factory=lambda: ["free_cloud", "local_ollama"])
@@ -72,7 +72,7 @@ class ProfileConfig(BaseModel):
 
 
 class ProviderConfig(BaseModel):
-    """Thong tin ket noi va gioi han cho mot model/endpoint."""
+    """Connection details and limits for a model or endpoint."""
 
     name: str
     kind: Literal["openai_compatible", "ollama"]
@@ -84,7 +84,7 @@ class ProviderConfig(BaseModel):
     min_free_ram_mb: int = Field(default=2048, ge=512)
     timeout_s: float = Field(default=40.0, gt=1.0)
 
-    def lay_api_key(self) -> str:
+    def get_api_key(self) -> str:
         """Doc API key tu bien moi truong neu co khai bao."""
         if not self.api_key_env:
             return ""
@@ -92,7 +92,7 @@ class ProviderConfig(BaseModel):
 
 
 class RoutingPolicy(BaseModel):
-    """Tong hop toan bo chinh sach chien thuat trong file YAML."""
+    """Aggregate routing policy loaded from YAML."""
 
     active_profile: str = "quality_first_free_first"
     budgets: BudgetConfig = Field(default_factory=BudgetConfig)
@@ -102,8 +102,8 @@ class RoutingPolicy(BaseModel):
     providers: dict[str, list[ProviderConfig]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def kiem_tra_profile_ton_tai(self) -> "RoutingPolicy":
-        """Dam bao profile hien hanh luon ton tai trong danh sach profiles."""
+    def ensure_active_profile(self) -> "RoutingPolicy":
+        """Ensure the active profile exists in the profiles map."""
         if not self.profiles:
             self.profiles["quality_first_free_first"] = ProfileConfig(
                 allow_paid_fallback=True,
@@ -113,13 +113,13 @@ class RoutingPolicy(BaseModel):
             self.active_profile = next(iter(self.profiles.keys()))
         return self
 
-    def lay_profile_hien_hanh(self) -> ProfileConfig:
-        """Tra ve profile dang kich hoat."""
+    def get_active_profile(self) -> ProfileConfig:
+        """Return the active profile configuration."""
         return self.profiles[self.active_profile]
 
-    def lay_ngan_sach_hieu_luc(self) -> BudgetConfig:
-        """Ap ghi de ngan sach cua profile (neu co) len bo budgets goc."""
-        prof = self.lay_profile_hien_hanh()
+    def get_effective_budget(self) -> BudgetConfig:
+        """Apply profile budget overrides (if any) onto base budgets."""
+        prof = self.get_active_profile()
         du_lieu: dict[str, Any] = self.budgets.model_dump()
         if prof.max_total_tokens_per_step is not None:
             du_lieu["max_total_tokens_per_step"] = prof.max_total_tokens_per_step
@@ -133,10 +133,10 @@ _MTIME_CACHE: float = -1.0
 _POLICY_CACHE: RoutingPolicy | None = None
 
 
-def lay_duong_dan_policy(duong_dan_tuy_chon: str | Path | None = None) -> Path:
-    """Xac dinh duong dan file routing_policy.yaml."""
-    if duong_dan_tuy_chon:
-        return Path(duong_dan_tuy_chon).resolve()
+def get_policy_path(custom_path: str | Path | None = None) -> Path:
+    """Resolve the routing_policy.yaml file path."""
+    if custom_path:
+        return Path(custom_path).resolve()
     env_path = os.environ.get("VNX_ROUTING_POLICY_PATH", "").strip()
     if env_path:
         return Path(env_path).resolve()
@@ -144,14 +144,14 @@ def lay_duong_dan_policy(duong_dan_tuy_chon: str | Path | None = None) -> Path:
     return (base_dir / "config" / "policy" / "routing_policy.yaml").resolve()
 
 
-def tai_cau_hinh_chien_thuat(
-    duong_dan_tuy_chon: str | Path | None = None,
-    bat_buoc_tai_lai: bool = False,
+def load_routing_policy(
+    custom_path: str | Path | None = None,
+    force_reload: bool = False,
 ) -> RoutingPolicy:
-    """Tai file YAML chien thuat va tu dong reload khi file thay doi tren dia."""
+    """Load routing YAML and hot-reload when modified on disk."""
     global _DUONG_DAN_CACHE, _MTIME_CACHE, _POLICY_CACHE
 
-    duong_dan = lay_duong_dan_policy(duong_dan_tuy_chon)
+    duong_dan = get_policy_path(custom_path)
     if not duong_dan.exists():
         logger.warning("Khong tim thay file policy tai %s, dung cau hinh mac dinh.", duong_dan)
         _POLICY_CACHE = RoutingPolicy()
@@ -159,7 +159,7 @@ def tai_cau_hinh_chien_thuat(
 
     mtime_hien_tai = duong_dan.stat().st_mtime
     if (
-        not bat_buoc_tai_lai
+        not force_reload
         and _POLICY_CACHE is not None
         and _DUONG_DAN_CACHE == duong_dan
         and _MTIME_CACHE == mtime_hien_tai

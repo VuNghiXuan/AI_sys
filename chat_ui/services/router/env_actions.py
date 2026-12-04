@@ -14,9 +14,9 @@ from chat_ui.services.env_backup_service import (
     build_sandbox_evidence_report,
     format_quality_gate_blockers,
     format_sync_divergence_prompt,
-    inspect_sandbox_sync_state,
-    rotate_three_backups,
-    set_active_env,
+    ui_inspect_sandbox_sync_state,
+    ui_rotate_three_backups,
+    ui_set_active_env,
     sync_main_to_sandbox,
 )
 from core_policy.models import ConversationState
@@ -72,12 +72,12 @@ def handle_enter_sandbox(
     session: Optional[dict],
     state: ConversationState,
 ) -> Dict[str, Any]:
-    updated = set_active_env("sandbox", session)
+    updated = ui_set_active_env("sandbox", session)
     state.active_env = "sandbox"
     state.last_intent_code = "switch_env_sandbox"
     state.last_candidates_json = ""
 
-    sync_info = inspect_sandbox_sync_state()
+    sync_info = ui_inspect_sandbox_sync_state()
     ckpt = load_checkpoint()
     if ckpt:
         ckpt = set_checkpoint_stage("awaiting_choice") or ckpt
@@ -135,7 +135,7 @@ def handle_enter_main(
 ) -> Dict[str, Any]:
     saved_note = ""
     if active_env == "sandbox" or state.active_env == "sandbox":
-        sync_info = inspect_sandbox_sync_state()
+        sync_info = ui_inspect_sandbox_sync_state()
         has_changes = sync_info.get("state") == "diverged"
         existing_ckpt = load_checkpoint() or {}
         has_unfinished = bool(
@@ -153,7 +153,7 @@ def handle_enter_main(
             )
             saved_note = "\nĐã tự động lưu checkpoint tiến độ trước khi rời SANDBOX."
 
-    updated = set_active_env("main", session)
+    updated = ui_set_active_env("main", session)
     state.active_env = "main"
     state.last_intent_code = "switch_env_main"
     state.last_candidates_json = ""
@@ -196,7 +196,7 @@ def execute_core_intent(
         return build_router_payload(text, active_env, profile, mode="env_confirm_promote", options=opts)
 
     if intent_code == "create_backup_snapshot":
-        ok, logs = rotate_three_backups()
+        ok, logs = ui_rotate_three_backups()
         state.save(update_fields=["last_intent_code", "last_candidates_json", "updated_at"])
         return build_router_payload("\n".join(logs) if ok else "\n".join(logs), active_env, profile)
 

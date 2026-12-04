@@ -1,6 +1,6 @@
 # ============================================================================
 # File Path: chat_ui/views/vibe_guidance.py
-# Module: Ho Tro Lo Trinh Vibe Sandbox Va Ung Vien Hoi Lai Y Dinh
+# Module: Vibe Sandbox Guidance And Intent Elicitation Candidates Helper
 # Linked Files: chat_ui/views/views_vibe.py, core_policy/intent_seed.py,
 #               core_policy/models.py
 # ============================================================================

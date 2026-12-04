@@ -12,11 +12,11 @@ from unittest.mock import patch
 from chat_ui.services.checkpoint_service import clear_checkpoint, load_checkpoint, save_checkpoint
 from chat_ui.services.env_backup_service import (
     build_sandbox_evidence_report,
-    copy_missing_files_from_main_to_sandbox,
+    ui_copy_missing_files_from_main_to_sandbox,
     create_sandbox_snapshot,
-    get_env_context,
-    promote_sandbox_to_main,
-    set_active_env,
+    ui_get_env_context,
+    ui_promote_sandbox_to_main,
+    ui_set_active_env,
 )
 from chat_ui.services.router.env_actions import handle_enter_main, handle_enter_sandbox
 from chat_ui.services.router.single_command import try_single_system_command
@@ -60,7 +60,7 @@ class FiveNewRulesTests(unittest.TestCase):
             clear=False,
         )
         self.env_patch.start()
-        set_active_env("sandbox")
+        ui_set_active_env("sandbox")
 
     def tearDown(self) -> None:
         clear_checkpoint()
@@ -69,7 +69,7 @@ class FiveNewRulesTests(unittest.TestCase):
 
     def test_01_sandbox_snapshot_rotates_max_three_versions(self) -> None:
         """Quy tắc 2: Snapshot SANDBOX xoay vòng giữ tối đa 3 bản."""
-        self.assertEqual(get_env_context()["active_env"], "sandbox")
+        self.assertEqual(ui_get_env_context()["active_env"], "sandbox")
         self.sandbox_root.mkdir(parents=True, exist_ok=True)
         for idx in range(4):
             (self.sandbox_root / "pkg").mkdir(parents=True, exist_ok=True)
@@ -90,7 +90,7 @@ class FiveNewRulesTests(unittest.TestCase):
         edited_path = self.sandbox_root / "pkg" / "app.py"
         edited_path.write_text("def run():\n    return 'sandbox_wip'\n", encoding="utf-8")
 
-        ok, _, copied = copy_missing_files_from_main_to_sandbox()
+        ok, _, copied = ui_copy_missing_files_from_main_to_sandbox()
         self.assertTrue(ok)
         self.assertIn("pkg/from_main.py", copied)
         self.assertTrue((self.sandbox_root / "pkg" / "from_main.py").exists())
@@ -98,13 +98,13 @@ class FiveNewRulesTests(unittest.TestCase):
 
     def test_03_smart_checkpoint_skips_clean_and_saves_when_dirty(self) -> None:
         """Quy tắc 3: Rời SANDBOX sạch/khớp MAIN không lưu checkpoint thừa; lệch/dở việc thì lưu."""
-        copy_missing_files_from_main_to_sandbox()
+        ui_copy_missing_files_from_main_to_sandbox()
         state_clean = _make_state(active_env="sandbox", pending_action="")
         res_clean = handle_enter_main("sandbox", "default", None, state_clean)
         self.assertEqual(res_clean["active_env"], "main")
         self.assertIsNone(load_checkpoint())
 
-        set_active_env("sandbox")
+        ui_set_active_env("sandbox")
         save_checkpoint(reason="wip", summary="Đang sửa tính năng", next_step_summary="Hoàn tất test")
         state_dirty = _make_state(active_env="sandbox", pending_action="")
         handle_enter_main("sandbox", "default", None, state_dirty)
@@ -114,7 +114,7 @@ class FiveNewRulesTests(unittest.TestCase):
 
     def test_04_reenter_sandbox_with_checkpoint_warns_divergence_and_copies_missing(self) -> None:
         """Quy tắc 3: Vào lại SANDBOX có checkpoint khi MAIN lệch -> cảnh báo lệch & chép bù được."""
-        set_active_env("main")
+        ui_set_active_env("main")
         (self.sandbox_root / "pkg").mkdir(parents=True, exist_ok=True)
         (self.sandbox_root / "pkg" / "app.py").write_text("def run():\n    return 'wip'\n", encoding="utf-8")
         save_checkpoint(reason="leave_sandbox", summary="Đang làm dở", next_step_summary="Chạy tiếp luồng")
@@ -137,13 +137,13 @@ class FiveNewRulesTests(unittest.TestCase):
         (self.sandbox_root / "pkg" / "app.py").write_text("def broken(:\n", encoding="utf-8")
         report_ast = build_sandbox_evidence_report()
         self.assertFalse(report_ast["passed_quality_gate"])
-        ok_ast, msg_ast = promote_sandbox_to_main()
+        ok_ast, msg_ast = ui_promote_sandbox_to_main()
         self.assertFalse(ok_ast)
         self.assertIn("Lỗi cú pháp AST", msg_ast)
 
         long_code = "\n".join(f"X_{i} = {i}" for i in range(300)) + "\n"
         (self.sandbox_root / "pkg" / "app.py").write_text(long_code, encoding="utf-8")
-        ok_lines, msg_lines = promote_sandbox_to_main()
+        ok_lines, msg_lines = ui_promote_sandbox_to_main()
         self.assertFalse(ok_lines)
         self.assertIn("300 dòng", msg_lines)
 

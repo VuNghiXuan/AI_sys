@@ -4,7 +4,6 @@
    Linked Files: chat_ui/templates/chat_ui/layout/base.html,
                  chat_ui/static/chat_ui/css/workbench.css,
                  chat_ui/static/chat_ui/js/env_switcher.js,
-                 chat_ui/static/chat_ui/js/intent_elicitation_ui.js
    Purpose: Hien thi diem nhan moi truong AI_sys (MAIN) va AI_sys_sandbox
             (SANDBOX), trang thai checkpoint va thong bao dong bo ro rang.
    ========================================================================== */

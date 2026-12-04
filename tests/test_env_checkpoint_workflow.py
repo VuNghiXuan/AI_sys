@@ -1,10 +1,9 @@
 # ============================================================================
 # File Path: tests/test_env_checkpoint_workflow.py
-# Module: Bo Test Tich Hop Moi Truong AI_sys / Sandbox, 3 Backup & Checkpoint
+# Module: AI_sys / Sandbox, 3-Backup And Checkpoint Integration Tests
 # Linked Files: chat_ui/services/env_backup_service.py,
 #               chat_ui/services/checkpoint_service.py,
 #               chat_ui/services/chat_command_router.py,
-#               chat_ui/services/multi_intent_service.py,
 #               chat_ui/views/views_vibe.py,
 #               core_policy/env_manager.py
 # Purpose: Kiem thu tu dong dong bo 100% file, phat hien lech dong bo,
@@ -35,14 +34,13 @@ from django.test import RequestFactory
 from chat_ui.services.chat_command_router import try_handle_chat_command
 from chat_ui.services.checkpoint_service import clear_checkpoint, load_checkpoint, save_checkpoint
 from chat_ui.services.env_backup_service import (
-    get_env_context,
-    inspect_sandbox_sync_state,
-    promote_sandbox_to_main,
-    rotate_three_backups,
-    set_active_env,
+    ui_get_env_context,
+    ui_inspect_sandbox_sync_state,
+    ui_promote_sandbox_to_main,
+    ui_rotate_three_backups,
+    ui_set_active_env,
     sync_main_to_sandbox,
 )
-from chat_ui.services.multi_intent_service import looks_like_multi_intent, split_multi_intents
 from chat_ui.views.views_vibe import (
     build_main_vibe_guidance,
     looks_like_code_write_on_main,
@@ -93,7 +91,7 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.env_patch.start()
         self.state_patch = mock.patch.object(env_manager, "STATE_FILE_PATH", self.state_file)
         self.state_patch.start()
-        set_active_env("main")
+        ui_set_active_env("main")
 
     def tearDown(self) -> None:
         clear_checkpoint()
@@ -115,9 +113,9 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         sync_main_to_sandbox(include_snapshot=False)
         self._safe_write_text(self.sandbox_root / "app.py", "VERSION = 'sandbox_modified'\n")
         self._safe_write_text(self.sandbox_root / "extra_note.txt", "temp\n")
-        set_active_env("main")
+        ui_set_active_env("main")
 
-        info = inspect_sandbox_sync_state()
+        info = ui_inspect_sandbox_sync_state()
         self.assertEqual(info["state"], "diverged")
         self.assertEqual(info["different_count"], 1)
         self.assertEqual(info["extra_in_sandbox_count"], 1)
@@ -131,7 +129,7 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         self.assertFalse((self.sandbox_root / "extra_note.txt").exists())
     def test_03_checkpoint_view_items_cancel_and_resume_two_step(self) -> None:
         """Kiểm tra lưu checkpoint khi rời sandbox, xem mục đã làm không mất trạng thái, Hủy hoặc Tiếp tục."""
-        set_active_env("sandbox")
+        ui_set_active_env("sandbox")
         save_checkpoint(
             reason="manual_test",
             summary="Đang cập nhật bộ định tuyến",
@@ -176,18 +174,18 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         """Kiểm tra hook gián đoạn trên sandbox, xoay vòng 3 bản backup và đẩy sang AI_sys."""
         sync_main_to_sandbox(include_snapshot=False)
         self._safe_write_text(self.sandbox_root / "app.py", "VERSION = 'v2_ready'\n")
-        set_active_env("sandbox")
+        ui_set_active_env("sandbox")
 
         record_interruption_checkpoint(reason="power_loss", summary="Mất điện đột ngột")
         self.assertIsNotNone(load_checkpoint())
         clear_checkpoint()
 
-        ok, _ = rotate_three_backups()
+        ok, _ = ui_rotate_three_backups()
         self.assertTrue(ok)
         self.assertTrue((self.backup_root / "backup_01" / "app.py").exists())
         self.assertEqual((self.backup_root / "backup_01" / "app.py").read_text(encoding="utf-8"), "VERSION = 'main_v1'\n")
 
-        ok_prom, _ = promote_sandbox_to_main()
+        ok_prom, _ = ui_promote_sandbox_to_main()
         self.assertTrue(ok_prom)
         self.assertEqual((self.main_root / "app.py").read_text(encoding="utf-8"), "VERSION = 'v2_ready'\n")
         self.assertTrue((self.backup_root / "backup_02" / "app.py").exists())
@@ -195,13 +193,13 @@ class EnvCheckpointWorkflowTests(unittest.TestCase):
         """Đang ở main thì cảnh báo khi yêu cầu sửa code; ngữ cảnh môi trường trả đủ khóa."""
         self.assertTrue(looks_like_code_write_on_main("sửa code hàm xử lý", "main"))
         self.assertFalse(looks_like_code_write_on_main("sửa code hàm xử lý", "sandbox"))
-        ctx = get_env_context(None)
+        ctx = ui_get_env_context(None)
         for key in ("active_env", "active_root", "main_root", "sandbox_root", "backup_root"):
             self.assertIn(key, ctx)
         self.assertTrue(json.loads(self.state_file.read_text(encoding="utf-8"))["active_env"] in ("main", "sandbox"))
     def test_06_checkpoint_confirm_variants_and_cancel_after_view(self) -> None:
         """Kiểm tra các từ khóa xác nhận lần cuối và xem mục đã làm rồi bấm Hủy."""
-        set_active_env("sandbox")
+        ui_set_active_env("sandbox")
         for phrase in ("xác nhận", "đồng ý", "ok", "chốt"):
             save_checkpoint(reason="variant_test", summary="Chạy thử từ khóa xác nhận", next_step_summary="Bước kế tiếp")
             try_handle_chat_command("chuyển sang sandbox", session=None)

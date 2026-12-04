@@ -1,12 +1,12 @@
 # ============================================================================
 # File Path: code_map/context_builder.py
-# Module: Chon Loc Tep Lien Quan Co Gioi Han Va Gom Ngu Canh Nhe Cho AI
+# Module: Bounded Related-File Selector And Compact AI Context Builder
 # Linked Files: core_policy/loader.py,
 #               core_policy/budget.py,
 #               code_map/scanner.py,
 #               code_map/sitter_index.py
-# Purpose: Loc tep dich va tep lien quan theo nguong file_limits va ngan sach
-#          token, trich ban do rut gon va doan code lien quan thay vi ca tep.
+# Purpose: Filter target and related files under file_limits and token
+#          budgets, extracting a compact map and snippets instead of full files.
 # ============================================================================
 
 from __future__ import annotations
@@ -15,145 +15,145 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core_policy.budget import uoc_luong_token
-from core_policy.loader import FileLimitConfig, tai_cau_hinh_chien_thuat
+from core_policy.budget import estimate_tokens
+from core_policy.loader import FileLimitConfig, load_routing_policy
 
-from .sitter_index import BanGhiTepCode, lap_ban_do_repo
+from .sitter_index import FileIndexRecord, build_repo_map
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
-class GoiNguCanhCode:
-    """Ngu canh da gom gon de dua cho LLM, kem thong ke token va danh sach tep."""
+class CodeContextBundle:
+    """Compact context for the LLM with token stats and file list."""
 
-    ban_do_rut_gon: str
-    trich_doan_code: str
-    tep_dich: list[str] = field(default_factory=list)
-    tep_lien_quan: list[str] = field(default_factory=list)
-    uoc_luong_tokens: int = 0
-
-
-def _tach_tu_khoa(cau_hoi: str) -> list[str]:
-    """Tach cum tu khoa co nghia tu cau hoi de so khop tep/symbol."""
-    sach = "".join(ch.lower() if (ch.isalnum() or ch in "_./-") else " " for ch in cau_hoi)
-    return [tok for tok in sach.split() if len(tok) >= 2]
+    compact_map: str
+    code_snippets: str
+    target_files: list[str] = field(default_factory=list)
+    related_files: list[str] = field(default_factory=list)
+    estimated_tokens: int = 0
 
 
-def _diem_khop_tep(ghi: BanGhiTepCode, tokens: list[str]) -> int:
-    """Tinh diem khop giua ban ghi tep va cac token tu cau hoi."""
+def _extract_keywords(query: str) -> list[str]:
+    """Extract meaningful keyword phrases from the query to match files/symbols."""
+    cleaned = "".join(ch.lower() if (ch.isalnum() or ch in "_./-") else " " for ch in query)
+    return [tok for tok in cleaned.split() if len(tok) >= 2]
+
+
+def _score_file_match(record: FileIndexRecord, tokens: list[str]) -> int:
+    """Compute match score between a file record and query tokens."""
     if not tokens:
         return 0
-    duong_dan_lower = ghi.duong_dan.lower()
-    diem = 0
+    path_lower = record.path.lower()
+    score = 0
     for tok in tokens:
-        if tok in duong_dan_lower:
-            diem += 4
-        for sym in ghi.ky_hieu:
-            if tok in sym.ten.lower():
-                diem += 3
-    return diem
+        if tok in path_lower:
+            score += 4
+        for sym in record.symbols:
+            if tok in sym.name.lower():
+                score += 3
+    return score
 
 
-def _trich_doan_dong(tep_day_du: Path, dong_bat_dau: int, dong_ket_thuc: int, max_dong: int = 45) -> str:
-    """Doc mot khoang dong gioi han kem so dong de giu ngu canh gon."""
+def _extract_line_slice(full_path: Path, start_line: int, end_line: int, max_lines: int = 45) -> str:
+    """Read a bounded line range with line numbers for compact context."""
     try:
-        lines = tep_day_du.read_text(encoding="utf-8", errors="ignore").splitlines()
+        lines = full_path.read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         return ""
     if not lines:
         return ""
-    start_idx = max(0, dong_bat_dau - 1)
-    end_idx = min(len(lines), max(start_idx + 1, dong_ket_thuc), start_idx + max_dong)
+    start_idx = max(0, start_line - 1)
+    end_idx = min(len(lines), max(start_idx + 1, end_line), start_idx + max_lines)
     return "\n".join(f"{idx + 1}: {lines[idx]}" for idx in range(start_idx, end_idx))
 
 
-def xay_dung_ngu_canh_code(
-    goc_du_an: str | Path,
-    cau_hoi: str,
+def build_code_context(
+    project_root: str | Path,
+    query: str,
     file_limits: FileLimitConfig | None = None,
-    ban_do_san_co: dict[str, BanGhiTepCode] | None = None,
-) -> GoiNguCanhCode:
-    """Xay dung ban do rut gon va trich doan code lien quan trong gioi han file/token."""
-    goc = Path(goc_du_an).resolve()
-    limits = file_limits or tai_cau_hinh_chien_thuat().file_limits
-    ban_do = ban_do_san_co if ban_do_san_co is not None else lap_ban_do_repo(goc, file_limits=limits)
+    available_map: dict[str, FileIndexRecord] | None = None,
+) -> CodeContextBundle:
+    """Build a compact map and related code snippets within file/token limits."""
+    root = Path(project_root).resolve()
+    limits = file_limits or load_routing_policy().file_limits
+    repo_map = available_map if available_map is not None else build_repo_map(root, file_limits=limits)
 
-    tokens = _tach_tu_khoa(cau_hoi)
-    xep_hang = sorted(
-        ban_do.values(),
-        key=lambda g: (-_diem_khop_tep(g, tokens), g.duong_dan),
+    tokens = _extract_keywords(query)
+    ranked_records = sorted(
+        repo_map.values(),
+        key=lambda g: (-_score_file_match(g, tokens), g.path),
     )
 
-    tep_dich: list[str] = []
-    for ghi in xep_hang:
-        if _diem_khop_tep(ghi, tokens) > 0:
-            tep_dich.append(ghi.duong_dan)
-        if len(tep_dich) >= limits.max_input_files:
+    target_files: list[str] = []
+    for record in ranked_records:
+        if _score_file_match(record, tokens) > 0:
+            target_files.append(record.path)
+        if len(target_files) >= limits.max_input_files:
             break
 
-    if not tep_dich and xep_hang:
-        tep_dich = [g.duong_dan for g in xep_hang[: min(3, limits.max_input_files)]]
+    if not target_files and ranked_records:
+        target_files = [g.path for g in ranked_records[: min(3, limits.max_input_files)]]
 
-    # Mo rong toi da max_related_files tu cac tep co quan he import/imported_by
-    tep_lien_quan: list[str] = []
-    da_chon = set(tep_dich)
-    for rel in tep_dich:
-        ghi = ban_do.get(rel)
-        if not ghi:
+    # Expand up to max_related_files via import/imported_by links
+    related_files: list[str] = []
+    selected_files = set(target_files)
+    for rel in target_files:
+        record = repo_map.get(rel)
+        if not record:
             continue
-        ung_vien_lien_quan = list(ghi.imported_by) + [
-            imp for imp in ghi.imports if imp in ban_do
+        related_candidates = list(record.imported_by) + [
+            imp for imp in record.imports if imp in repo_map
         ]
-        for ung_vien in ung_vien_lien_quan:
-            if ung_vien in ban_do and ung_vien not in da_chon and ung_vien not in tep_lien_quan:
-                tep_lien_quan.append(ung_vien)
-                if len(tep_lien_quan) >= limits.max_related_files:
+        for candidate in related_candidates:
+            if candidate in repo_map and candidate not in selected_files and candidate not in related_files:
+                related_files.append(candidate)
+                if len(related_files) >= limits.max_related_files:
                     break
-        if len(tep_lien_quan) >= limits.max_related_files:
+        if len(related_files) >= limits.max_related_files:
             break
 
-    # Dung ban do rut gon co kiem soat ngan sach max_map_tokens
-    dong_map: list[str] = [f"# Repo Map ({goc.name}) - {len(ban_do)} indexed files"]
-    for rel in tep_dich + tep_lien_quan:
-        ghi = ban_do.get(rel)
-        if not ghi:
+    # Build compact map within max_map_tokens budget
+    map_lines: list[str] = [f"# Repo Map ({root.name}) - {len(repo_map)} indexed files"]
+    for rel in target_files + related_files:
+        record = repo_map.get(rel)
+        if not record:
             continue
-        syms = [f"{s.ten}({s.dong_bat_dau}-{s.dong_ket_thuc})" for s in ghi.ky_hieu[:6]]
+        syms = [f"{s.ten}({s.start_line}-{s.end_line})" for s in record.symbols[:6]]
         sym_txt = f" | symbols: {', '.join(syms)}" if syms else ""
-        dong_map.append(f"- {rel} [{ghi.so_dong} lines]{sym_txt}")
+        map_lines.append(f"- {rel} [{record.line_count} lines]{sym_txt}")
 
-    ban_do_txt = "\n".join(dong_map)
-    while uoc_luong_token(ban_do_txt) > limits.max_map_tokens and len(dong_map) > 2:
-        dong_map.pop()
-        ban_do_txt = "\n".join(dong_map)
+    repo_map_txt = "\n".join(map_lines)
+    while estimate_tokens(repo_map_txt) > limits.max_map_tokens and len(map_lines) > 2:
+        map_lines.pop()
+        repo_map_txt = "\n".join(map_lines)
 
-    # Trich doan code ngan tu cac tep dich dau tien
-    khoi_doan: list[str] = []
-    for rel in tep_dich[: min(3, len(tep_dich))]:
-        ghi = ban_do.get(rel)
-        if not ghi:
+    # Extract short code snippets from top target files
+    snippet_blocks: list[str] = []
+    for rel in target_files[: min(3, len(target_files))]:
+        record = repo_map.get(rel)
+        if not record:
             continue
-        if ghi.ky_hieu:
-            sym = ghi.ky_hieu[0]
-            doan = _trich_doan_dong(goc / rel, sym.dong_bat_dau, sym.dong_ket_thuc)
+        if record.symbols:
+            sym = record.symbols[0]
+            slice_txt = _extract_line_slice(root / rel, sym.start_line, sym.end_line)
         else:
-            doan = _trich_doan_dong(goc / rel, 1, 35)
-        if doan:
-            khoi_doan.append(f"### {rel}\n```text\n{doan}\n```")
+            slice_txt = _extract_line_slice(root / rel, 1, 35)
+        if slice_txt:
+            snippet_blocks.append(f"### {rel}\n```text\n{slice_txt}\n```")
 
-    trich_doan_txt = "\n\n".join(khoi_doan)
-    tong_tok = uoc_luong_token(ban_do_txt) + uoc_luong_token(trich_doan_txt)
+    snippets_text = "\n\n".join(snippet_blocks)
+    total_tokens = estimate_tokens(repo_map_txt) + estimate_tokens(snippets_text)
     logger.debug(
-        "Goi ngu canh code: dich=%d, lien_quan=%d, uoc_luong_tokens=%d",
-        len(tep_dich),
-        len(tep_lien_quan),
-        tong_tok,
+        "Built code context: dich=%d, lien_quan=%d, estimated_tokens=%d",
+        len(target_files),
+        len(related_files),
+        total_tokens,
     )
-    return GoiNguCanhCode(
-        ban_do_rut_gon=ban_do_txt,
-        trich_doan_code=trich_doan_txt,
-        tep_dich=tep_dich,
-        tep_lien_quan=tep_lien_quan,
-        uoc_luong_tokens=tong_tok,
+    return CodeContextBundle(
+        compact_map=repo_map_txt,
+        code_snippets=snippets_text,
+        target_files=target_files,
+        related_files=related_files,
+        estimated_tokens=total_tokens,
     )

@@ -4,8 +4,8 @@
 # Linked Files: core_policy/intent_seed.py,
 #               core_policy/env_manager.py,
 #               chat_ui/services/chat_command_router.py
-# Purpose: Khai bao cac bang DB luu y dinh chuan, tu khoa/alias, ngu canh
-#          hoi thoai va nhat ky tu hoc.
+# Purpose: Define DB tables for canonical intents, aliases, conversation
+#          context, and self-learning logs.
 # ============================================================================
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ class ConversationState(models.Model):
         indexes = [models.Index(fields=["session_key", "-updated_at"])]
 
     def clear_pending(self) -> None:
-        """Xóa trạng thái chờ xác nhận hoặc danh sách gợi ý sau khi đã chốt xong."""
+        """Clear pending confirmation state or candidate list after selection is confirmed."""
         self.pending_action = ""
         self.pending_payload_json = ""
         self.last_candidates_json = ""

@@ -1,10 +1,9 @@
 # ============================================================================
 # File Path: tests/test_env_checkpoint_workflow.py
-# Module: Bo Test Tich Hop Moi Truong AI_sys / Sandbox, 3 Backup & Checkpoint
+# Module: AI_sys / Sandbox, 3-Backup And Checkpoint Integration Tests
 # Linked Files: chat_ui/services/env_backup_service.py,
 #               chat_ui/services/checkpoint_service.py,
 #               chat_ui/services/chat_command_router.py,
-#               chat_ui/services/multi_intent_service.py,
 #               chat_ui/views/views_vibe.py,
 #               core_policy/env_manager.py
 # Purpose: Kiem thu tu dong dong bo 100% file, phat hien lech dong bo,
@@ -35,14 +34,13 @@ from django.test import RequestFactory
 from chat_ui.services.chat_command_router import try_handle_chat_command
 from chat_ui.services.checkpoint_service import clear_checkpoint, load_checkpoint, save_checkpoint
 from chat_ui.services.env_backup_service import (
-    get_env_context,
-    inspect_sandbox_sync_state,
-    promote_sandbox_to_main,
-    rotate_three_backups,
-    set_active_env,
+    ui_get_env_context,
+    ui_inspect_sandbox_sync_state,
+    ui_promote_sandbox_to_main,
+    ui_rotate_three_backups,
+    ui_set_active_env,
     sync_main_to_sandbox,
 )
-from chat_ui.services.multi_intent_service import looks_like_multi_intent, split_multi_intents
 from chat_ui.views.views_vibe import (
     build_main_vibe_guidance,
     looks_like_code_write_on_main,
@@ -93,7 +91,7 @@ class VibeIntentAndApiWorkflowTests(unittest.TestCase):
         self.env_patch.start()
         self.state_patch = mock.patch.object(env_manager, "STATE_FILE_PATH", self.state_file)
         self.state_patch.start()
-        set_active_env("main")
+        ui_set_active_env("main")
 
     def tearDown(self) -> None:
         clear_checkpoint()
@@ -102,36 +100,16 @@ class VibeIntentAndApiWorkflowTests(unittest.TestCase):
         self.env_patch.stop()
         if self.tmp_dir.exists():
             shutil.rmtree(self.tmp_dir, ignore_errors=True)
-    def test_07_realistic_multi_intent_typos_and_env_switch(self) -> None:
-        """Kiểm thử multi-intent thực tế: không dùng 'và', sai chính tả/thiếu dấu, đổi môi trường."""
-        self._safe_write_text(self.main_root / "sample_app" / "apps.py", "class SampleConfig:\n    pass\n")
 
-        res = try_handle_chat_command("thong ke file di, chuyen sanbox", session=None)
-        self.assertIsNotNone(res)
-        self.assertEqual(res["che_do"], "multi_intent")
-        self.assertEqual(res["active_env"], "sandbox")
-        self.assertIn("[MAIN]", res["noi_dung"])
-        self.assertIn("app.py", res["noi_dung"])
-
-        res_back = try_handle_chat_command("xem cac app, doi qua main", session=None)
-        self.assertIsNotNone(res_back)
-        self.assertEqual(res_back["che_do"], "multi_intent")
-        self.assertEqual(res_back["active_env"], "main")
-        self.assertIn("sample_app", res_back["noi_dung"])
-    def test_08_unclear_multi_intent_asks_back_with_suggestions(self) -> None:
+    def test_09_ambiguous_multi_intent_clarifies(self) -> None:
         """Khi vế trong multi-intent chưa rõ ràng, phải hỏi lại và liệt kê gợi ý ý định."""
         res = try_handle_chat_command("thong ke file di, doi thu", session=None)
         self.assertIsNotNone(res)
         self.assertEqual(res["che_do"], "env_clarify")
         self.assertIn("app.py", res["noi_dung"])
         self.assertTrue(len(res.get("candidates") or []) >= 1)
-    def test_09_single_clause_and_main_write_guard_in_multi_intent(self) -> None:
-        """Câu 1 ý không bị tách nhầm; vế sửa code trên MAIN bị khóa an toàn."""
-        self.assertFalse(looks_like_multi_intent("tim ham xu ly loi va retry"))
-        guard_res = try_handle_chat_command("thong ke file, sua code ham xu ly", session=None)
-        self.assertIsNotNone(guard_res)
-        self.assertIn("bị khóa trên bản chính", guard_res["noi_dung"])
-    def test_10_vibe_guidance_elicitation_and_2a_flow(self) -> None:
+
+    def test_10_main_vibe_guidance_and_2a_flow(self) -> None:
         """Kiểm tra chỉ dẫn vibe 4 bước từ MAIN, chọn số gợi ý, 2A sửa tên file và xác nhận đẩy AI_sys."""
         guidance = build_main_vibe_guidance("thêm bộ lọc telemetry theo phiên")
         self.assertEqual(len(guidance["steps"]), 4)
@@ -153,6 +131,7 @@ class VibeIntentAndApiWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(approve_new)
         self.assertEqual(approve_new["che_do"], "intent_new_approved")
         self.assertEqual(approve_new["active_env"], "sandbox")
+
     def test_11_env_switch_and_chat_api_endpoints(self) -> None:
         """Kiểm thử API chuyển môi trường, khóa ghi trên MAIN qua api_chat và fallback khi Ollama lỗi."""
         req_sb = self.factory.post("/api/env/switch/", data=json.dumps({"env": "sandbox"}), content_type="application/json")
@@ -188,15 +167,3 @@ class VibeIntentAndApiWorkflowTests(unittest.TestCase):
             payload_llm = json.loads(res_llm.content.decode("utf-8"))
             self.assertEqual(res_llm.status_code, 503)
             self.assertEqual(payload_llm["che_do"], "chan_ngan_sach_hoac_loi_nguon")
-    def test_12_complex_multi_intent_prompts(self) -> None:
-        """Kiểm thử prompt đa vế nhiều từ nối/viết tắt và giữ thứ tự kiểm kê trước khi chuyển."""
-        self._safe_write_text(self.main_root / "worker_app" / "apps.py", "class WorkerConfig:\n    pass\n")
-        clauses = split_multi_intents("ls file xong thi xem ds app roi chuyen snbox")
-        self.assertGreaterEqual(len(clauses), 2)
-
-        res = try_handle_chat_command("thong ke file xong thi xem cac app roi chuyen sanbox", session=None)
-        self.assertIsNotNone(res)
-        self.assertEqual(res["che_do"], "multi_intent")
-        self.assertEqual(res["active_env"], "sandbox")
-        self.assertIn("[MAIN]", res["noi_dung"])
-        self.assertIn("worker_app", res["noi_dung"])

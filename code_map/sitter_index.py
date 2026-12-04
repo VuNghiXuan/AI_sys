@@ -1,11 +1,11 @@
 # ============================================================================
 # File Path: code_map/sitter_index.py
-# Module: Chi Muc Cau Truc Ma Nguon Bang Tree-sitter Va Lien Ket Tep
+# Module: Source Structure Indexer Via Tree-sitter And File Links
 # Linked Files: core_policy/loader.py,
 #               code_map/scanner.py,
 #               code_map/context_builder.py
-# Purpose: Trich xuat symbol (class, ham, bien), dong bat dau/ket thuc va
-#          quan he import/phu thuoc giua cac tep qua Tree-sitter (co AST fallback).
+# Purpose: Extract symbols (classes, functions, variables), line spans, and
+#          import/dependency links across files via Tree-sitter (with AST fallback).
 # ============================================================================
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core_policy.loader import FileLimitConfig, tai_cau_hinh_chien_thuat
+from core_policy.loader import FileLimitConfig, load_routing_policy
 
-from .scanner import quet_danh_sach_tep
+from .scanner import scan_file_list
 
 logger = logging.getLogger(__name__)
 
@@ -41,29 +41,29 @@ MAU_IMPORT_TEXT = re.compile(
 
 
 @dataclass
-class KyHieuCode:
-    """Dai dien mot ham, class hoac dinh nghia chinh trong tep."""
+class CodeSymbol:
+    """Represent a function, class, or top-level definition in a file."""
 
-    ten: str
-    loai: str
+    name: str
+    kind: str
     dong_bat_dau: int
     dong_ket_thuc: int
 
 
 @dataclass
-class BanGhiTepCode:
-    """Chi muc cau truc va lien ket cua mot tep ma nguon."""
+class FileIndexRecord:
+    """Structural index and import links for a source file."""
 
     duong_dan: str
     ngon_ngu: str
     so_dong: int
-    ky_hieu: list[KyHieuCode] = field(default_factory=list)
+    ky_hieu: list[CodeSymbol] = field(default_factory=list)
     imports: list[str] = field(default_factory=list)
     imported_by: list[str] = field(default_factory=list)
 
 
 def _lay_parser_tree_sitter(ngon_ngu: str):
-    """Thu khoi tao parser Tree-sitter neu thu vien grammar kha dung."""
+    """Initialize a Tree-sitter parser if grammar packages are available."""
     try:
         from tree_sitter_language_pack import get_parser  # type: ignore
 
@@ -72,31 +72,31 @@ def _lay_parser_tree_sitter(ngon_ngu: str):
         return None
 
 
-def _trich_ast_python(ma_nguon: str) -> tuple[list[KyHieuCode], list[str]]:
-    """Phan tich nhanh Python bang ast chuan khi khong dung parser ngoai."""
-    ky_hieu: list[KyHieuCode] = []
+def _trich_ast_python(ma_nguon: str) -> tuple[list[CodeSymbol], list[str]]:
+    """Parse Python quickly via stdlib ast when no external parser is used."""
+    ky_hieu: list[CodeSymbol] = []
     imports: list[str] = []
     try:
-        cay = ast.parse(ma_nguon)
+        tree = ast.parse(ma_nguon)
     except SyntaxError:
         return ky_hieu, imports
 
-    for node in ast.walk(cay):
+    for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            loai = "async_function" if isinstance(node, ast.AsyncFunctionDef) else "function"
+            kind = "async_function" if isinstance(node, ast.AsyncFunctionDef) else "function"
             ky_hieu.append(
-                KyHieuCode(
-                    ten=node.name,
-                    loai=loai,
+                CodeSymbol(
+                    name=node.name,
+                    kind=kind,
                     dong_bat_dau=getattr(node, "lineno", 1),
                     dong_ket_thuc=getattr(node, "end_lineno", getattr(node, "lineno", 1)),
                 )
             )
         elif isinstance(node, ast.ClassDef):
             ky_hieu.append(
-                KyHieuCode(
-                    ten=node.name,
-                    loai="class",
+                CodeSymbol(
+                    name=node.name,
+                    kind="class",
                     dong_bat_dau=getattr(node, "lineno", 1),
                     dong_ket_thuc=getattr(node, "end_lineno", getattr(node, "lineno", 1)),
                 )
@@ -110,8 +110,8 @@ def _trich_ast_python(ma_nguon: str) -> tuple[list[KyHieuCode], list[str]]:
     return ky_hieu, sorted(set(imports))
 
 
-def _duyet_node_tree_sitter(node, ma_bytes: bytes, ky_hieu: list[KyHieuCode], do_sau: int = 0) -> None:
-    """Duyet cay cu phap Tree-sitter de gom cac node dinh nghia ham/class/component."""
+def _duyet_node_tree_sitter(node, ma_bytes: code_bytes, ky_hieu: list[CodeSymbol], do_sau: int = 0) -> None:
+    """Walk Tree-sitter syntax tree to collect function, class, or component definitions."""
     if do_sau > 10:
         return
     loai_node = getattr(node, "type", "")
@@ -122,17 +122,17 @@ def _duyet_node_tree_sitter(node, ma_bytes: bytes, ky_hieu: list[KyHieuCode], do
         "method_definition",
         "function_declaration",
     }:
-        ten = ""
+        name = ""
         for child in getattr(node, "children", []):
             if "identifier" in getattr(child, "type", ""):
-                ten = ma_bytes[child.start_byte:child.end_byte].decode("utf-8", errors="ignore").strip()
-                if ten:
+                name = ma_bytes[child.start_byte:child.end_byte].decode("utf-8", errors="ignore").strip()
+                if name:
                     break
-        if ten:
+        if name:
             ky_hieu.append(
-                KyHieuCode(
-                    ten=ten,
-                    loai=loai_node,
+                CodeSymbol(
+                    name=name,
+                    kind=loai_node,
                     dong_bat_dau=node.start_point[0] + 1,
                     dong_ket_thuc=node.end_point[0] + 1,
                 )
@@ -142,7 +142,7 @@ def _duyet_node_tree_sitter(node, ma_bytes: bytes, ky_hieu: list[KyHieuCode], do
 
 
 def _trich_imports_text(ma_nguon: str) -> list[str]:
-    """Trich cac module/duong dan import co ban tu van ban ma nguon."""
+    """Extract basic imported modules and paths from source text."""
     ds: list[str] = []
     for match in MAU_IMPORT_TEXT.finditer(ma_nguon):
         target = next((g for g in match.groups() if g), "")
@@ -151,33 +151,33 @@ def _trich_imports_text(ma_nguon: str) -> list[str]:
     return sorted(set(ds))
 
 
-def lap_ban_do_repo(
+def build_repo_map(
     goc_du_an: str | Path,
     max_tep: int = 250,
     file_limits: FileLimitConfig | None = None,
-) -> dict[str, BanGhiTepCode]:
-    """Lap chi muc cau truc cac tep ma nguon va quan he import hai chieu."""
-    goc = Path(goc_du_an).resolve()
-    limits = file_limits or tai_cau_hinh_chien_thuat().file_limits
-    ds_tep = quet_danh_sach_tep(
-        goc_du_an=goc,
-        duoi_file=list(NGON_NGU_THEO_DUOI.keys()),
-        gioi_han_tep=max_tep,
+) -> dict[str, FileIndexRecord]:
+    """Index source files and build bidirectional import relationships."""
+    root = Path(goc_du_an).resolve()
+    limits = file_limits or load_routing_policy().file_limits
+    file_list = scan_file_list(
+        project_root=root,
+        file_exts=list(NGON_NGU_THEO_DUOI.keys()),
+        max_files=max_tep,
         file_limits=limits,
     )
 
-    ban_do: dict[str, BanGhiTepCode] = {}
+    ban_do: dict[str, FileIndexRecord] = {}
     parser_cache: dict[str, object] = {}
 
-    for item in ds_tep:
-        ngon_ngu = NGON_NGU_THEO_DUOI.get(item.phan_mo_rong, "text")
-        tep_day_du = goc / item.duong_dan_tuong_doi
+    for item in file_list:
+        ngon_ngu = NGON_NGU_THEO_DUOI.get((getattr(item,"ext",None) or getattr(item,"extension",None) or Path(getattr(item,"rel_path",None) or getattr(item,"path","")).suffix.lower()), "text")
+        tep_day_du = root / Path(getattr(item,"rel_path",None) or getattr(item,"path","")).as_posix()
         try:
             noi_dung = tep_day_du.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
 
-        ky_hieu: list[KyHieuCode] = []
+        ky_hieu: list[CodeSymbol] = []
         imports: list[str] = []
 
         if ngon_ngu not in parser_cache:
@@ -194,18 +194,18 @@ def lap_ban_do_repo(
         else:
             imports = _trich_imports_text(noi_dung)
 
-        ban_do[item.duong_dan_tuong_doi] = BanGhiTepCode(
-            duong_dan=item.duong_dan_tuong_doi,
+        ban_do[Path(getattr(item,"rel_path",None) or getattr(item,"path","")).as_posix()] = FileIndexRecord(
+            duong_dan=Path(getattr(item,"rel_path",None) or getattr(item,"path","")).as_posix(),
             ngon_ngu=ngon_ngu,
-            so_dong=item.so_dong,
+            so_dong=int(getattr(item,"line_count",0) or 0),
             ky_hieu=ky_hieu,
             imports=imports,
         )
 
-    # Xay dung quan he imported_by dua tren ten module/duong dan
+    # Build imported_by links from module names and paths
     all_keys = list(ban_do.keys())
-    for rel, ghi in ban_do.items():
-        for imp in ghi.imports:
+    for rel, record in ban_do.items():
+        for imp in record.imports:
             imp_path = imp.replace(".", "/")
             for ung_vien in all_keys:
                 if ung_vien == rel:

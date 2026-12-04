@@ -1,6 +1,6 @@
 # ============================================================================
 # File Path: chat_ui/urls.py
-# Module: Dinh Tuyen URL Cua Ung Dung chat_ui
+# Module: URL Routing For chat_ui App
 # Linked Files: chat_ui/views/views_index.py,
 #               chat_ui/views_vibe.py,
 #               chat_ui/services/chat_command_router.py,
@@ -19,7 +19,7 @@ app_name = "chat_ui"
 
 urlpatterns = [
     # Trang Workbench chinh
-    path("", views_index.trang_chu, name="trang_chu"),
+    path("", views_index.home_view, name="trang_chu"),
     path("vibe/", views_vibe.workbench_index, name="workbench_vibe"),
 
     # API chat chinh

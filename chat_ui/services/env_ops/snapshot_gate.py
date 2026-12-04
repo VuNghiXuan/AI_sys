@@ -1,6 +1,6 @@
 # ============================================================================
 # File Path: chat_ui/services/env_ops/snapshot_gate.py
-# Module: Snapshot Sandbox (Toi Da 3 Ban) & Cong Kiem Tra AST / < 300 Dong
+# Module: Sandbox Snapshot (Max 3) & And AST / <300-Line Gate
 # Linked Files: chat_ui/services/env_backup_service.py,
 #               chat_ui/services/router/env_actions.py
 # Purpose: Chup snapshot ban thu muc goc SANDBOX truoc khi dong bo (xoay
@@ -16,7 +16,7 @@ import datetime
 import logging
 import shutil
 from pathlib import Path
-from typing import Callable, Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ def create_sandbox_snapshot(
     tag: str = "pre_sync",
     keep_versions: int = MAX_SNAPSHOT_VERSIONS,
 ) -> Tuple[bool, str]:
-    """Chụp bản thư mục gốc AI_sys_sandbox trước khi đồng bộ/ghi đè và xoay vòng tối đa 3 bản."""
+    """Snapshot AI_sys_sandbox root before sync/overwrite and rotate up to 3 versions."""
     if not sandbox_root.exists():
         return False, f"Chưa có thư mục Sandbox để chụp ảnh nhanh: {sandbox_root}"
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -63,12 +63,18 @@ def create_sandbox_snapshot(
 
 
 def build_sandbox_evidence_report(
-    main_root: Path,
-    sandbox_root: Path,
-    hash_tree_fn: Callable[[Path], Dict[str, str]],
+    main_root: Optional[Path] = None,
+    sandbox_root: Optional[Path] = None,
+    hash_tree_fn: Optional[Callable[[Path], Dict[str, str]]] = None,
     limit_files: int = 20,
 ) -> Dict[str, object]:
-    """Tổng hợp diff AI_sys vs AI_sys_sandbox và kiểm tra cú pháp AST + giới hạn < 300 dòng."""
+    from core_policy.env_manager import get_active_env
+    from core_policy.sandbox_sync import hash_tree as _default_hash_tree, should_ignore_sync_path
+    _env = get_active_env()
+    main_root = Path(main_root or str(_env["main_root"]))
+    sandbox_root = Path(sandbox_root or str(_env["sandbox_root"]))
+    hash_tree_fn = hash_tree_fn or (lambda d: _default_hash_tree(d, include_ignored=False))
+    """Summarize AI_sys vs AI_sys_sandbox diff and check AST syntax + <300-line limit."""
     main_map = hash_tree_fn(main_root)
     sand_map = hash_tree_fn(sandbox_root)
 
@@ -82,6 +88,7 @@ def build_sandbox_evidence_report(
     if sandbox_root.exists():
         for py_file in sandbox_root.rglob("*.py"):
             rel = str(py_file.relative_to(sandbox_root)).replace("\\", "/")
+            if should_ignore_sync_path(rel): continue
             try:
                 source = py_file.read_text(encoding="utf-8")
                 ast.parse(source, filename=rel)

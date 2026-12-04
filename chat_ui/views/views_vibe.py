@@ -29,7 +29,7 @@ from chat_ui.services.checkpoint_service import (
 )
 from chat_ui.services.env_backup_service import (
     format_sync_divergence_prompt,
-    inspect_sandbox_sync_state,
+    ui_inspect_sandbox_sync_state,
     sync_main_to_sandbox,
 )
 from chat_ui.views.ollama_chat_helper import (
@@ -103,7 +103,7 @@ def env_switch_api(request: HttpRequest):
                 extra_notice = format_checkpoint_entry_prompt(ckpt)
                 notice_mode = "checkpoint_pending"
             else:
-                sync_state = inspect_sandbox_sync_state()
+                sync_state = ui_inspect_sandbox_sync_state()
                 if sync_state["state"] == "missing_or_empty":
                     _, sync_msg = sync_main_to_sandbox(include_snapshot=False)
                     extra_notice = sync_msg
@@ -156,18 +156,20 @@ def api_chat(request: HttpRequest):
         attach_candidates_if_clarify(cmd_res)
         return JsonResponse(cmd_res)
 
-    from intent_router import route_prompt_for_view
-    routed = route_prompt_for_view(prompt=prompt, active_env=active_env, ghi_tep=False, switch_env_fn=set_active_env)
-    current_env = get_active_env()
-    if routed["blocked_on_main"] or looks_like_code_write_on_main(prompt, current_env.get("active_env", "main")):
+    if looks_like_code_write_on_main(prompt, active_env):
         guidance = build_main_vibe_guidance(prompt)
-        return JsonResponse({"noi_dung": guidance["message"], "che_do": "main_write_guarded", "provider": "local_guard", "profile": profile, "env": current_env, "has_checkpoint": bool(load_checkpoint()), "vibe_steps": guidance["steps"], "sandbox_starter_prompt": guidance["starter_prompt"]})
-    if routed["has_elicitation"]:
-        msgs = [s.get("elicitation_message", "") for s in routed["elicitation_steps"] if s.get("elicitation_message")]
-        return JsonResponse({"noi_dung": "\n\n".join(msgs), "che_do": "intent_elicitation", "provider": "intent_router", "profile": profile, "env": current_env, "has_checkpoint": bool(load_checkpoint()), "steps": routed["steps"]})
-    if routed["ground_truth_steps"]:
-        gt_lines = [f"[{s.get('intent')}] {s.get('ground_truth', {}).get('summary') or s.get('ground_truth')}" for s in routed["ground_truth_steps"]]
-        return JsonResponse({"noi_dung": "\n".join(gt_lines), "che_do": "code_map_ground_truth", "provider": "intent_router", "profile": profile, "env": current_env, "has_checkpoint": bool(load_checkpoint()), "steps": routed["steps"]})
+        return JsonResponse(
+            {
+                "noi_dung": guidance["message"],
+                "che_do": "main_write_guarded",
+                "provider": "local_guard",
+                "profile": profile,
+                "env": current_env,
+                "has_checkpoint": bool(load_checkpoint()),
+                "vibe_steps": guidance["steps"],
+                "sandbox_starter_prompt": guidance["starter_prompt"],
+            }
+        )
 
     try:
         reply_text = call_ollama_fallback(prompt=prompt, profile=profile, active_env=active_env)

@@ -1,6 +1,6 @@
 # ============================================================================
 # File Path: chat_ui/services/env_ops/__init__.py
-# Module: Package Ho Tro Snapshot Sandbox & Cong Kiem Tra Chat Luong
+# Module: Sandbox Snapshot Package & And Quality Gate
 # Linked Files: chat_ui/services/env_backup_service.py,
 #               chat_ui/services/env_ops/snapshot_gate.py
 # Purpose: Xuat cac ham chup snapshot Sandbox (toi da 3 ban) va kiem tra

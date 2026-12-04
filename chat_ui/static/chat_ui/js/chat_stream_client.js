@@ -2,7 +2,6 @@
    File Path: chat_ui/static/chat_ui/js/chat_stream_client.js
    Module: Gui Yeu Cau Chat API Va Hien Thi Chu Dan Theo Thoi Gian Thuc
    Linked Files: chat_ui/static/chat_ui/js/workbench.js,
-                 chat_ui/static/chat_ui/js/intent_elicitation_ui.js,
                  chat_ui/static/chat_ui/js/telemetry.js,
                  chat_ui/static/chat_ui/js/env_switcher.js
    Purpose: Gui prompt toi api_chat, hien bong chat, stream chu muot ma,

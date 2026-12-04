@@ -1,10 +1,10 @@
 # ============================================================================
 # File Path: core_policy/hardware.py
-# Module: Tu Dong Nhan Dien Phan Cung Va Tinh Nguong An Toan Local
+# Module: Automatic Hardware Detector And Safe Local Threshold Calculator
 # Linked Files: core_policy/loader.py,
 #               core_policy/gateway.py
-# Purpose: Phat hien so luong CPU, tong RAM, RAM kha dung, thong tin GPU/VRAM
-#          (neu co) va tinh tham so an toan cho model local.
+# Purpose: Detect CPU cores, total/available RAM, GPU/VRAM info (if present),
+#          and compute safe parameters for local models.
 # ============================================================================
 
 from __future__ import annotations
@@ -24,50 +24,50 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class ThongTinGpu:
-    """Thong tin co ban ve GPU neu co driver ho tro."""
+class GpuInfo:
+    """Basic GPU info when a supported driver is available."""
 
     ten: str
-    tong_vram_mb: int | None = None
-    trong_vram_mb: int | None = None
+    total_vram_mb: int | None = None
+    free_vram_mb: int | None = None
 
 
 @dataclass
-class HoSoPhanCung:
-    """Tong hop trang thai phan cung thoi diem hien tai."""
+class HardwareProfile:
+    """Hardware state snapshot at the current moment."""
 
-    he_dieu_hanh: str
-    cpu_logic: int
-    cpu_vat_ly: int
-    tong_ram_mb: int
-    ram_kha_dung_mb: int
-    ram_su_dung_phan_tram: float
-    goi_y_num_thread: int
-    goi_y_num_ctx: int
-    gpu_ds: list[ThongTinGpu] = field(default_factory=list)
+    os_name: str
+    logical_cpus: int
+    physical_cpus: int
+    total_ram_mb: int
+    available_ram_mb: int
+    ram_usage_percent: float
+    suggested_num_thread: int
+    suggested_num_ctx: int
+    gpus: list[GpuInfo] = field(default_factory=list)
 
-    def du_ram_cho_local(self, toi_thieu_mb: int) -> bool:
-        """Kiem tra RAM kha dung co dat nguong toi thieu de chay model local khong."""
-        return self.ram_kha_dung_mb >= toi_thieu_mb
+    def has_enough_ram(self, min_required_mb: int) -> bool:
+        """Check if available RAM meets the minimum for local models."""
+        return self.available_ram_mb >= min_required_mb
 
-    def sang_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Chuyen ho so thanh dict phuc vu log hoac tra API."""
         return {
-            "he_dieu_hanh": self.he_dieu_hanh,
-            "cpu_logic": self.cpu_logic,
-            "cpu_vat_ly": self.cpu_vat_ly,
-            "tong_ram_mb": self.tong_ram_mb,
-            "ram_kha_dung_mb": self.ram_kha_dung_mb,
-            "ram_su_dung_phan_tram": self.ram_su_dung_phan_tram,
-            "goi_y_num_thread": self.goi_y_num_thread,
-            "goi_y_num_ctx": self.goi_y_num_ctx,
-            "gpu_count": len(self.gpu_ds),
-            "gpus": [g.__dict__ for g in self.gpu_ds],
+            "os_name": self.os_name,
+            "logical_cpus": self.logical_cpus,
+            "physical_cpus": self.physical_cpus,
+            "total_ram_mb": self.total_ram_mb,
+            "available_ram_mb": self.available_ram_mb,
+            "ram_usage_percent": self.ram_usage_percent,
+            "suggested_num_thread": self.suggested_num_thread,
+            "suggested_num_ctx": self.suggested_num_ctx,
+            "gpu_count": len(self.gpus),
+            "gpus": [g.__dict__ for g in self.gpus],
         }
 
 
-def _do_gpu_nvidia() -> list[ThongTinGpu]:
-    """Thu doc thong tin VRAM qua nvidia-smi neu co GPU NVIDIA."""
+def _probe_nvidia_gpu() -> list[GpuInfo]:
+    """Read VRAM info via nvidia-smi if an NVIDIA GPU is present."""
     try:
         kq = subprocess.run(
             [
@@ -86,64 +86,64 @@ def _do_gpu_nvidia() -> list[ThongTinGpu]:
     if kq.returncode != 0 or not kq.stdout.strip():
         return []
 
-    ds: list[ThongTinGpu] = []
+    ds: list[GpuInfo] = []
     for dong in kq.stdout.strip().splitlines():
         phan = [p.strip() for p in dong.split(",")]
         if len(phan) < 3:
             continue
         try:
-            tong_mb = int(float(phan[1]))
-            trong_mb = int(float(phan[2]))
+            total_mb = int(float(phan[1]))
+            free_mb = int(float(phan[2]))
         except ValueError:
-            tong_mb, trong_mb = None, None
-        ds.append(ThongTinGpu(ten=phan[0], tong_vram_mb=tong_mb, trong_vram_mb=trong_mb))
+            total_mb, free_mb = None, None
+        ds.append(GpuInfo(ten=phan[0], total_vram_mb=total_mb, free_vram_mb=free_mb))
     return ds
 
 
-def _tinh_num_ctx_an_toan(ram_kha_dung_mb: int, cap_max: int) -> int:
-    """Tinh context window an toan dua tren RAM kha dung."""
-    if ram_kha_dung_mb >= 16384:
-        de_xuat = 8192
-    elif ram_kha_dung_mb >= 8192:
-        de_xuat = 4096
-    elif ram_kha_dung_mb >= 4096:
-        de_xuat = 2048
+def _compute_safe_num_ctx(available_ram_mb: int, cap_max: int) -> int:
+    """Compute safe context window from available RAM."""
+    if available_ram_mb >= 16384:
+        suggested = 8192
+    elif available_ram_mb >= 8192:
+        suggested = 4096
+    elif available_ram_mb >= 4096:
+        suggested = 2048
     else:
-        de_xuat = 1024
-    return max(1024, min(de_xuat, cap_max))
+        suggested = 1024
+    return max(1024, min(suggested, cap_max))
 
 
-def nhan_dien_phan_cung(cau_hinh: HardwareConfig | None = None) -> HoSoPhanCung:
-    """Tu dong quet tai nguyen CPU/RAM/GPU hien tai."""
-    cfg = cau_hinh or HardwareConfig()
+def detect_hardware(config: HardwareConfig | None = None) -> HardwareProfile:
+    """Detect current CPU, RAM, and GPU resources."""
+    cfg = config or HardwareConfig()
     vm = psutil.virtual_memory()
-    cpu_logic = os.cpu_count() or 4
-    cpu_vat_ly = psutil.cpu_count(logical=False) or max(1, cpu_logic // 2)
-    tong_ram_mb = int(vm.total // (1024 * 1024))
-    ram_kha_dung_mb = int(vm.available // (1024 * 1024))
+    logical_cpus = os.cpu_count() or 4
+    physical_cpus = psutil.cpu_count(logical=False) or max(1, logical_cpus // 2)
+    total_ram_mb = int(vm.total // (1024 * 1024))
+    available_ram_mb = int(vm.available // (1024 * 1024))
 
-    # Giu lai it nhat 2 luong cho he dieu hanh va UI
-    goi_y_thread = max(1, min(cpu_logic - 2 if cpu_logic > 4 else cpu_logic, 16))
-    goi_y_ctx = _tinh_num_ctx_an_toan(ram_kha_dung_mb, cfg.local_max_ctx_cap)
-    gpu_ds = _do_gpu_nvidia() if cfg.auto_detect else []
+    # Reserve at least 2 threads for OS and UI
+    goi_y_thread = max(1, min(logical_cpus - 2 if logical_cpus > 4 else logical_cpus, 16))
+    goi_y_ctx = _compute_safe_num_ctx(available_ram_mb, cfg.local_max_ctx_cap)
+    gpus = _probe_nvidia_gpu() if cfg.auto_detect else []
 
-    ho_so = HoSoPhanCung(
-        he_dieu_hanh=f"{platform.system()} {platform.release()}",
-        cpu_logic=cpu_logic,
-        cpu_vat_ly=cpu_vat_ly,
-        tong_ram_mb=tong_ram_mb,
-        ram_kha_dung_mb=ram_kha_dung_mb,
-        ram_su_dung_phan_tram=float(vm.percent),
-        goi_y_num_thread=goi_y_thread,
-        goi_y_num_ctx=goi_y_ctx,
-        gpu_ds=gpu_ds,
+    profile = HardwareProfile(
+        os_name=f"{platform.system()} {platform.release()}",
+        logical_cpus=logical_cpus,
+        physical_cpus=physical_cpus,
+        total_ram_mb=total_ram_mb,
+        available_ram_mb=available_ram_mb,
+        ram_usage_percent=float(vm.percent),
+        suggested_num_thread=goi_y_thread,
+        suggested_num_ctx=goi_y_ctx,
+        gpus=gpus,
     )
     logger.debug(
         "Phan cung: RAM trong=%d/%dMB (%.1f%%), CPU=%d, num_ctx=%d",
-        ho_so.ram_kha_dung_mb,
-        ho_so.tong_ram_mb,
-        ho_so.ram_su_dung_phan_tram,
-        ho_so.cpu_logic,
-        ho_so.goi_y_num_ctx,
+        profile.available_ram_mb,
+        profile.total_ram_mb,
+        profile.ram_usage_percent,
+        profile.logical_cpus,
+        profile.suggested_num_ctx,
     )
-    return ho_so
+    return profile

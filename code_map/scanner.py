@@ -1,11 +1,11 @@
 # ============================================================================
 # File Path: code_map/scanner.py
-# Module: Quet Tep Thuc Te, Phan Mo Rong Va Dem So Dong Tren Dia
+# Module: Real File Scanner, Extension Filter And Line Counter
 # Linked Files: core_policy/loader.py,
 #               code_map/sitter_index.py,
 #               code_map/context_builder.py
-# Purpose: Quet cac tep ma nguon/tai lieu thuc te trong du an, loai bo thu muc
-#          bi bo qua, dem so dong thuc te va tim tep theo duoi hoac nguong dong.
+# Purpose: Scan real source/doc files in the project, skipping ignored
+#          directories, counting lines, and filtering by extension or line threshold.
 # ============================================================================
 
 from __future__ import annotations
@@ -14,104 +14,104 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from core_policy.loader import FileLimitConfig, tai_cau_hinh_chien_thuat
+from core_policy.loader import FileLimitConfig, load_routing_policy
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
-class ThongTinTep:
-    """Thong tin metadata co ban cua mot tep tren dia."""
+class FileInfo:
+    """Basic metadata for a file_path on disk."""
 
-    duong_dan_tuong_doi: str
-    phan_mo_rong: str
-    so_dong: int
-    kich_thuoc_byte: int
+    rel_path: str
+    extension: str
+    line_count: int
+    size_bytess: int
 
 
-def _bi_bo_qua(duong_dan: Path, goc: Path, ignore_dirs: set[str]) -> bool:
-    """Kiem tra tep/thu muc co nam trong danh sach loai tru hay khong."""
+def _is_ignored(duong_dan: Path, root: Path, ignore_dirs: set[str]) -> bool:
+    """Check if a file_path or directory matches the exclude list."""
     try:
-        rel_parts = duong_dan.relative_to(goc).parts
+        rel_parts = duong_dan.relative_to(root).parts
     except ValueError:
         return True
     return any(part in ignore_dirs for part in rel_parts)
 
 
-def dem_so_dong_tep(tep: Path) -> int:
-    """Dem so dong thuc te cua mot tep van ban/ma nguon."""
+def count_file_lines(file_path: Path) -> int:
+    """Count lines in a text or source file_path."""
     try:
-        with tep.open(encoding="utf-8", errors="ignore") as f:
+        with file_path.open(encoding="utf-8", errors="ignore") as f:
             return sum(1 for _ in f)
     except OSError:
         return 0
 
 
-def quet_danh_sach_tep(
-    goc_du_an: str | Path,
-    duoi_file: str | list[str] | tuple[str, ...] | None = None,
-    gioi_han_tep: int | None = None,
+def scan_file_list(
+    project_root: str | Path,
+    file_exts: str | list[str] | tuple[str, ...] | None = None,
+    max_files: int | None = None,
     file_limits: FileLimitConfig | None = None,
-) -> list[ThongTinTep]:
-    """Quet danh sach tep thuc te theo duoi file (neu chi dinh) va bo qua thu muc rac."""
-    goc = Path(goc_du_an).resolve()
-    if not goc.exists() or not goc.is_dir():
+) -> list[FileInfo]:
+    """Scan file_path entries by extension (if given) while skipping ignored directories."""
+    root = Path(project_root).resolve()
+    if not root.exists() or not root.is_dir():
         return []
 
-    limits = file_limits or tai_cau_hinh_chien_thuat().file_limits
+    limits = file_limits or load_routing_policy().file_limits
     ignore_dirs = set(limits.ignore_dirs)
-    max_items = gioi_han_tep if gioi_han_tep is not None else 500
+    max_items = max_files if max_files is not None else 500
 
-    duoi_loc: set[str] | None = None
-    if duoi_file:
-        raw_list = [duoi_file] if isinstance(duoi_file, str) else list(duoi_file)
-        duoi_loc = {
+    ext_filter: set[str] | None = None
+    if file_exts:
+        raw_list = [file_exts] if isinstance(file_exts, str) else list(file_exts)
+        ext_filter = {
             ("." + item.lstrip(".").lower())
             for item in raw_list
             if item and item.strip()
         }
 
-    ket_qua: list[ThongTinTep] = []
-    for tep in sorted(goc.rglob("*")):
-        if not tep.is_file() or _bi_bo_qua(tep, goc, ignore_dirs):
+    results: list[FileInfo] = []
+    for file_path in sorted(root.rglob("*")):
+        if not file_path.is_file() or _is_ignored(file_path, root, ignore_dirs):
             continue
-        ext = tep.suffix.lower()
-        if duoi_loc is not None and ext not in duoi_loc:
+        ext = file_path.suffix.lower()
+        if ext_filter is not None and ext not in ext_filter:
             continue
         try:
-            stat = tep.stat()
-            size_byte = int(stat.st_size)
+            stat = file_path.stat()
+            size_bytes = int(stat.st_size)
         except OSError:
-            size_byte = 0
-        rel = tep.relative_to(goc).as_posix()
-        ket_qua.append(
-            ThongTinTep(
-                duong_dan_tuong_doi=rel,
-                phan_mo_rong=ext,
-                so_dong=dem_so_dong_tep(tep),
-                kich_thuoc_byte=size_byte,
+            size_bytes = 0
+        rel = file_path.relative_to(root).as_posix()
+        results.append(
+            FileInfo(
+                rel_path=rel,
+                extension=ext,
+                line_count=count_file_lines(file_path),
+                size_bytess=size_bytes,
             )
         )
-        if len(ket_qua) >= max_items:
+        if len(results) >= max_items:
             break
 
-    logger.debug("Quet %d tep tu %s (loc_duoi=%s)", len(ket_qua), goc.name, sorted(duoi_loc or []))
-    return ket_qua
+    logger.debug("Quet %d file_path tu %s (loc_duoi=%s)", len(results), root.name, sorted(ext_filter or []))
+    return results
 
 
-def tim_tep_vuot_nguong_dong(
-    goc_du_an: str | Path,
-    nguong_dong: int = 300,
-    duoi_file: str | list[str] | tuple[str, ...] | None = (".py",),
+def find_files_exceeding_lines(
+    project_root: str | Path,
+    line_threshold: int = 300,
+    file_exts: str | list[str] | tuple[str, ...] | None = (".py",),
     file_limits: FileLimitConfig | None = None,
-) -> list[ThongTinTep]:
-    """Tra ve danh sach tep co so dong lon hon nguong chi dinh, sap xep giam dan."""
-    ds_tep = quet_danh_sach_tep(
-        goc_du_an=goc_du_an,
-        duoi_file=duoi_file,
-        gioi_han_tep=2000,
+) -> list[FileInfo]:
+    """Return file_path items exceeding the line threshold, sorted descending."""
+    file_list = scan_file_list(
+        project_root=project_root,
+        file_exts=file_exts,
+        max_files=2000,
         file_limits=file_limits,
     )
-    vuot = [t for t in ds_tep if t.so_dong > nguong_dong]
-    vuot.sort(key=lambda item: (-item.so_dong, item.duong_dan_tuong_doi))
-    return vuot
+    exceeding = [t for t in file_list if t.line_count > line_threshold]
+    exceeding.sort(key=lambda item: (-item.line_count, item.rel_path))
+    return exceeding

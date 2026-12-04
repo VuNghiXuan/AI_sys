@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 from chat_ui.services.checkpoint_service import clear_checkpoint, load_checkpoint, save_checkpoint
 from chat_ui.services.env_backup_service import (
-    copy_missing_files_from_main_to_sandbox,
+    ui_copy_missing_files_from_main_to_sandbox,
     format_sync_divergence_prompt,
-    inspect_sandbox_sync_state,
-    set_active_env,
+    ui_inspect_sandbox_sync_state,
+    ui_set_active_env,
     sync_main_to_sandbox,
 )
 from chat_ui.services.router.env_actions import handle_enter_sandbox
@@ -57,7 +57,7 @@ class SyncFilterAndNumericOptionsTests(unittest.TestCase):
             clear=False,
         )
         self.env_patch.start()
-        set_active_env("sandbox")
+        ui_set_active_env("sandbox")
 
     def tearDown(self) -> None:
         clear_checkpoint()
@@ -80,7 +80,7 @@ class SyncFilterAndNumericOptionsTests(unittest.TestCase):
         (self.main_root / "db.sqlite3").write_bytes(b"MAIN_DB_DATA")
         (self.sandbox_root / "db.sqlite3").write_bytes(b"SANDBOX_DB_DATA")
 
-        info = inspect_sandbox_sync_state()
+        info = ui_inspect_sandbox_sync_state()
         self.assertEqual(info["state"], "in_sync")
         self.assertEqual(info["different_count"], 0)
         self.assertEqual(info["missing_in_sandbox_count"], 0)
@@ -102,7 +102,7 @@ class SyncFilterAndNumericOptionsTests(unittest.TestCase):
         (self.sandbox_root / "pkg").mkdir(parents=True, exist_ok=True)
         (self.sandbox_root / "pkg" / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
 
-        info = inspect_sandbox_sync_state()
+        info = ui_inspect_sandbox_sync_state()
         self.assertEqual(info["state"], "diverged")
         self.assertEqual(info["missing_in_sandbox_count"], 0)
         self.assertEqual(info["different_count"], 1)
@@ -136,7 +136,7 @@ class SyncFilterAndNumericOptionsTests(unittest.TestCase):
 
     def test_05_numeric_selection_in_checkpoint_flow(self) -> None:
         """Gõ số '1' (Tiếp tục) rồi '1' (chạy tiếp) hoặc '2' (Hủy) hoạt động đúng ở checkpoint."""
-        copy_missing_files_from_main_to_sandbox()
+        ui_copy_missing_files_from_main_to_sandbox()
         save_checkpoint(reason="wip", summary="Sửa UI", next_step_summary="Chạy kiểm thử")
 
         state = _make_state(active_env="main", pending_action="")
